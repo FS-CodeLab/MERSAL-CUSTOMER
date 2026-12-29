@@ -12,12 +12,13 @@ import {
   Store,
   User,
 } from 'lucide-react';
-import { signInWithPhoneAndPassword, registerCitizenWithPhone } from '../services/supabaseAuth';
+import { signInWithPhoneAndPassword, registerCitizenWithPhone, sendCitizenLoginOtp, verifyCitizenLoginOtp } from '../services/supabaseAuth';
 import { normalizePalestinianPhoneClient } from '../lib/pricing';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { submitCaptainApplication as submitSupabaseCaptainApplication, submitMerchantApplication as submitSupabaseMerchantApplication } from '../services/supabasePortalData';
 import { MersalLogo } from '../components/MersalLogo';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 
 export type PortalKind = 'customer' | 'captain' | 'merchant' | 'admin';
 
@@ -41,7 +42,7 @@ const PORTAL_META: Record<
 > = {
   customer: {
     title: 'أهلاً بك في مِرسال',
-    subtitle: 'سجّل دخولك برقم جوالك لمتابعة طلباتك ومحفظتك المستقلة.',
+    subtitle: 'أدخل رقم جوالك الفلسطيني، وسنرسل لك رمز تحقق آمنًا لمتابعة طلباتك ومحفظتك.',
     badge: 'بوابة المواطن المستقل',
     dashboardPath: '/customer/dashboard',
     loginPath: '/customer/login',
@@ -90,6 +91,8 @@ export const PortalAuthPage: React.FC<PortalAuthPageProps> = ({ portal, mode }) 
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -119,24 +122,42 @@ export const PortalAuthPage: React.FC<PortalAuthPageProps> = ({ portal, mode }) 
     e.preventDefault();
     if (Date.now() < lockUntil) {
       const sec = Math.ceil((lockUntil - Date.now()) / 1000);
-      showToast(`تم تقييد المحاولات مؤقتاً. انتظر ${sec} ثانية.`, 'error');
+      showToast(`تم تقييد المحاولات مؤقتاً. يرجى الانتظار ${sec} ثانية.`, 'error');
       return;
     }
-    if (!identifier.trim() || !password) {
-      showToast('يرجى إدخال رقم الجوال وكلمة المرور.', 'error');
+    if (!identifier.trim()) {
+      showToast('يرجى إدخال رقم الجوال الفلسطيني.', 'error');
+      return;
+    }
+    if (portal !== 'customer' && !password) {
+      showToast('يرجى إدخال كلمة المرور.', 'error');
+      return;
+    }
+    if (portal === 'customer' && otpSent && !/^\\d{6}$/.test(otpCode.trim())) {
+      showToast('أدخل رمز التحقق المكوّن من 6 أرقام.', 'error');
       return;
     }
     setBusy(true);
     try {
-      await signInWithPhoneAndPassword(identifier, password);
+      if (portal === 'customer') {
+        if (!otpSent) {
+          await sendCitizenLoginOtp(identifier);
+          setOtpSent(true);
+          showToast('أرسلنا رمز التحقق إلى رقم جوالك. أدخله لإكمال الدخول.', 'success');
+          return;
+        }
+        await verifyCitizenLoginOtp(identifier, otpCode);
+      } else {
+        await signInWithPhoneAndPassword(identifier, password);
+      }
       setFailedAttempts(0);
-      showToast('تم تسجيل الدخول عبر Supabase بنجاح.', 'success');
+      showToast('تم تسجيل الدخول بنجاح.', 'success');
       navigate(meta.dashboardPath, { replace: true });
     } catch (err) {
       const nextFails = failedAttempts + 1;
       setFailedAttempts(nextFails);
       if (nextFails >= 5) setLockUntil(Date.now() + 30_000);
-      showToast(err instanceof Error ? err.message : 'تعذّر تسجيل الدخول.', 'error');
+      showToast(err instanceof Error ? err.message : 'تعذّر تسجيل الدخول. تحقق من البيانات وحاول مجددًا.', 'error');
     } finally { setBusy(false); }
   };
 
@@ -215,6 +236,9 @@ export const PortalAuthPage: React.FC<PortalAuthPageProps> = ({ portal, mode }) 
             <Icon className="w-3.5 h-3.5" />
             {meta.badge}
           </div>
+          <div className="flex justify-center pt-1">
+            <PWAInstallButton className="!text-[#8f3a12] !border-[#c2410c]/25 !bg-[#fff1e8]" />
+          </div>
           <h1 className="text-2xl font-black">{meta.title}</h1>
           <p className={`text-xs leading-relaxed ${meta.darkShell ? 'text-slate-200' : 'text-slate-600'}`}>
             {meta.subtitle}
@@ -270,52 +294,71 @@ export const PortalAuthPage: React.FC<PortalAuthPageProps> = ({ portal, mode }) 
           {effectiveMode === 'login' ? (
             <form onSubmit={handleLogin} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-bold mb-1.5">
-                  رقم الجوال الرسمي
-                </label>
+                <label className="block text-xs font-bold mb-1.5">رقم الجوال الفلسطيني</label>
                 <div className="relative">
                   <Phone className="w-4 h-4 absolute right-3.5 top-1/2 -translate-y-1/2 opacity-55" />
                   <input
                     type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel"
                     dir="ltr"
                     value={identifier}
-                    onChange={(e) => setIdentifier(e.target.value)}
-                    placeholder="059xxxxxxx"
+                    onChange={(e) => { setIdentifier(e.target.value.replace(/[^0-9+]/g, '')); setOtpSent(false); setOtpCode(''); }}
+                    placeholder="059 123 4567"
                     className={meta.darkShell ? 'field-input pr-10 font-mono' : 'm-input pr-10 font-mono bg-[#FFF9F3]'}
                     required
                   />
                 </div>
+                <p className="mt-1.5 text-[10px] leading-5 opacity-65">أدخل رقمًا يبدأ بـ 059 أو 056. لا تحتاج إلى بريد إلكتروني.</p>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold mb-1.5">كلمة المرور</label>
-                <div className="relative">
-                  <Lock className="w-4 h-4 absolute right-3.5 top-1/2 -translate-y-1/2 opacity-55" />
-                  <input
-                    type={showPw ? 'text' : 'password'}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="••••••••"
-                    className={meta.darkShell ? 'field-input pr-10 pl-10' : 'm-input pr-10 pl-10 bg-[#FFF9F3]'}
-                    required
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPw((v) => !v)}
-                    className="absolute left-3 top-1/2 -translate-y-1/2 opacity-60 hover:opacity-100"
-                    aria-label="إظهار أو إخفاء كلمة المرور"
-                  >
-                    {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
+              {portal === 'customer' ? (
+                otpSent ? (
+                  <div>
+                    <label className="block text-xs font-bold mb-1.5">رمز التحقق المرسل برسالة SMS</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      dir="ltr"
+                      maxLength={6}
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/\\D/g, '').slice(0, 6))}
+                      placeholder="••••••"
+                      className={`${meta.darkShell ? 'field-input' : 'm-input bg-[#FFF9F3]'} text-center tracking-[0.5em] font-mono text-lg`}
+                      required
+                    />
+                    <button type="button" onClick={() => { setOtpSent(false); setOtpCode(''); }} className="mt-2 text-xs font-bold text-[#9a3412] underline">
+                      تغيير رقم الجوال
+                    </button>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-[#c2410c]/15 bg-[#fff7f1] px-3 py-2.5 text-xs leading-6 text-[#7c2d12]">
+                    سيتم إرسال رمز تحقق لمرة واحدة إلى جوالك عبر رسالة SMS.
+                  </div>
+                )
+              ) : (
+                <div>
+                  <label className="block text-xs font-bold mb-1.5">كلمة المرور</label>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 absolute right-3.5 top-1/2 -translate-y-1/2 opacity-55" />
+                    <input
+                      type={showPw ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="أدخل كلمة المرور"
+                      className={meta.darkShell ? 'field-input pr-10 pl-10' : 'm-input pr-10 pl-10 bg-[#FFF9F3]'}
+                      required
+                    />
+                    <button type="button" onClick={() => setShowPw((v) => !v)} className="absolute left-3 top-1/2 -translate-y-1/2 opacity-60 hover:opacity-100" aria-label="إظهار أو إخفاء كلمة المرور">
+                      {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
                 </div>
-              </div>
+              )}
 
-              <button
-                type="submit"
-                disabled={busy}
-                className={`w-full h-12 rounded-2xl text-sm font-black ${meta.accentClass} disabled:opacity-60`}
-              >
-                {busy ? 'جارٍ التحقق...' : 'تسجيل الدخول'}
+              <button type="submit" disabled={busy} className={`w-full h-12 rounded-2xl text-sm font-black ${meta.accentClass} disabled:opacity-60`}>
+                {busy ? 'جارٍ الإرسال والتحقق...' : portal === 'customer' ? (otpSent ? 'تأكيد الرمز والدخول' : 'إرسال رمز التحقق') : 'تسجيل الدخول'}
               </button>
 
               {isAdminPortal && (
