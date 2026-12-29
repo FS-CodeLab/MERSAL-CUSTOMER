@@ -1,0 +1,18 @@
+{
+  "id": "/customer/dashboard",
+  "name": "مِرسال للمواطن | MERSAL CUSTOMER",
+  "short_name": "مِرسال",
+  "description": "بوابة المواطن المستقلة لطلب التوصيل وتتبع الطلبات والمحفظة الخاصة.",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme_color": "#FF7900",
+  "background_color": "#FFF9F3",
+  "display": "standalone",
+  "start_url": "/customer/dashboard",
+  "scope": "/",
+  "icons": [
+    { "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa-maskable-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

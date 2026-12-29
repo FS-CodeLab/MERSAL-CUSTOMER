@@ -1,0 +1,478 @@
+{
+  "entities": {
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Marks a verified platform administrator UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "Profile": {
+      "title": "Profile",
+      "description": "User profile record across all four MERSAL portals.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "email": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["citizen", "captain", "merchant", "admin"] },
+        "status": { "type": "string", "enum": ["active", "pending", "suspended", "rejected"] },
+        "isBanned": { "type": "boolean" },
+        "banReason": { "type": "string", "maxLength": 300 },
+        "banExpiresAt": { "type": "string", "maxLength": 64 },
+        "captainApproved": { "type": "boolean" },
+        "captainAvailable": { "type": "boolean" },
+        "allowedZoneIds": { "type": "array" },
+        "merchantId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "fullName", "email", "phone", "role", "status", "isBanned", "captainApproved", "captainAvailable", "createdAt", "updatedAt"]
+    },
+    "UserRole": {
+      "title": "UserRole",
+      "description": "Authoritative RBAC role record managed solely by administrators.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["citizen", "captain", "merchant", "admin"] },
+        "grantedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "grantedBy", "updatedAt"]
+    },
+    "DeliveryZone": {
+      "title": "DeliveryZone",
+      "description": "Gaza delivery zone configuration and pricing.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "nameAr": { "type": "string", "maxLength": 100 },
+        "nameEn": { "type": "string", "maxLength": 100 },
+        "baseFee": { "type": "number" },
+        "includedKm": { "type": "number" },
+        "extraKmRate": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "nameAr", "baseFee", "includedKm", "extraKmRate", "isActive", "updatedAt"]
+    },
+    "PlatformSettings": {
+      "title": "PlatformSettings",
+      "description": "Editable global operational and financial parameters.",
+      "type": "object",
+      "properties": {
+        "platformName": { "type": "string", "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "minDeliveryFee": { "type": "number" },
+        "includedKm": { "type": "number" },
+        "extraKmRate": { "type": "number" },
+        "companySharePct": { "type": "number" },
+        "captainSharePct": { "type": "number" },
+        "cashEnabled": { "type": "boolean" },
+        "jawwalPayEnabled": { "type": "boolean" },
+        "palPayEnabled": { "type": "boolean" },
+        "bankTransferEnabled": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "registrationOpen": { "type": "boolean" },
+        "supportPhone": { "type": "string", "maxLength": 40 },
+        "supportEmail": { "type": "string", "maxLength": 200 },
+        "supportWhatsapp": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["platformName", "minDeliveryFee", "includedKm", "extraKmRate", "companySharePct", "captainSharePct", "cashEnabled", "maintenanceMode", "registrationOpen", "updatedAt"]
+    },
+    "BlockedPhone": {
+      "title": "BlockedPhone",
+      "description": "Banned phone number registry preventing account reuse.",
+      "type": "object",
+      "properties": {
+        "phone": { "type": "string", "maxLength": 32 },
+        "reason": { "type": "string", "maxLength": 300 },
+        "isPermanent": { "type": "boolean" },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "blockedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["phone", "reason", "isPermanent", "blockedBy", "createdAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Delivery order across its full lifecycle.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "orderCode": { "type": "string", "maxLength": 40 },
+        "citizenId": { "type": "string", "maxLength": 128 },
+        "citizenName": { "type": "string", "maxLength": 120 },
+        "citizenPhone": { "type": "string", "maxLength": 32 },
+        "captainId": { "type": "string", "maxLength": 128 },
+        "captainName": { "type": "string", "maxLength": 120 },
+        "captainPhone": { "type": "string", "maxLength": 32 },
+        "merchantId": { "type": "string", "maxLength": 128 },
+        "merchantName": { "type": "string", "maxLength": 120 },
+        "zoneId": { "type": "string", "maxLength": 64 },
+        "zoneName": { "type": "string", "maxLength": 100 },
+        "orderType": { "type": "string", "enum": ["parcel", "food", "grocery", "pharmacy", "documents", "merchant_dispatch"] },
+        "pickupAddress": { "type": "string", "maxLength": 300 },
+        "dropoffAddress": { "type": "string", "maxLength": 300 },
+        "distanceKm": { "type": "number" },
+        "description": { "type": "string", "maxLength": 1000 },
+        "baseFee": { "type": "number" },
+        "extraDistanceFee": { "type": "number" },
+        "discountAmount": { "type": "number" },
+        "couponCode": { "type": "string", "maxLength": 40 },
+        "totalPrice": { "type": "number" },
+        "companyShare": { "type": "number" },
+        "captainShare": { "type": "number" },
+        "merchantShare": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["cash", "wallet", "jawwal_pay", "palpay", "bank_transfer"] },
+        "paymentStatus": { "type": "string", "enum": ["pending", "paid", "failed", "refunded"] },
+        "status": { "type": "string", "enum": ["pending", "searching_captain", "offered", "accepted", "picked_up", "on_the_way", "delivered", "completed", "cancelled", "disputed"] },
+        "dispatchMode": { "type": "string", "enum": ["all_available", "limited_count", "zone_only", "manual", "unassigned"] },
+        "cancelReason": { "type": "string", "maxLength": 300 },
+        "proofOfDeliveryNote": { "type": "string", "maxLength": 500 },
+        "settled": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orderCode", "citizenId", "citizenName", "zoneId", "zoneName", "orderType", "pickupAddress", "dropoffAddress", "distanceKm", "totalPrice", "companyShare", "captainShare", "paymentMethod", "paymentStatus", "status", "settled", "createdAt", "updatedAt"]
+    },
+    "OrderStatusHistory": {
+      "title": "OrderStatusHistory",
+      "description": "Immutable transition record for an order.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128 },
+        "fromStatus": { "type": "string", "maxLength": 40 },
+        "toStatus": { "type": "string", "maxLength": 40 },
+        "changedBy": { "type": "string", "maxLength": 128 },
+        "changedByName": { "type": "string", "maxLength": 120 },
+        "note": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "fromStatus", "toStatus", "changedBy", "changedByName", "createdAt"]
+    },
+    "DispatchOffer": {
+      "title": "DispatchOffer",
+      "description": "Targeted delivery offer sent to a single eligible captain.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderCode": { "type": "string", "maxLength": 40 },
+        "zoneId": { "type": "string", "maxLength": 64 },
+        "zoneName": { "type": "string", "maxLength": 100 },
+        "captainId": { "type": "string", "maxLength": 128 },
+        "captainName": { "type": "string", "maxLength": 120 },
+        "pickupAddress": { "type": "string", "maxLength": 300 },
+        "dropoffAddress": { "type": "string", "maxLength": 300 },
+        "totalPrice": { "type": "number" },
+        "captainShare": { "type": "number" },
+        "dispatchMode": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["pending", "accepted", "rejected", "expired", "superseded"] },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "respondedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "orderId", "orderCode", "zoneId", "captainId", "pickupAddress", "dropoffAddress", "totalPrice", "captainShare", "status", "createdAt"]
+    },
+    "Wallet": {
+      "title": "Wallet",
+      "description": "Financial wallet for citizen, captain, merchant, or company.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "ownerPhone": { "type": "string", "maxLength": 32 },
+        "walletType": { "type": "string", "enum": ["citizen", "captain", "merchant", "company"] },
+        "balance": { "type": "number" },
+        "totalCredited": { "type": "number" },
+        "totalDebited": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "ownerName", "walletType", "balance", "totalCredited", "totalDebited", "currency", "updatedAt"]
+    },
+    "WalletTransaction": {
+      "title": "WalletTransaction",
+      "description": "Immutable financial ledger entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "walletId": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["topup", "withdrawal", "transfer_in", "transfer_out", "order_earning", "company_commission", "merchant_payout", "order_payment", "fee", "reversal"] },
+        "amount": { "type": "number" },
+        "balanceBefore": { "type": "number" },
+        "balanceAfter": { "type": "number" },
+        "referenceCode": { "type": "string", "maxLength": 64 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "counterpartyName": { "type": "string", "maxLength": 120 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "relatedTxId": { "type": "string", "maxLength": 128 },
+        "description": { "type": "string", "maxLength": 400 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "walletId", "ownerId", "type", "amount", "balanceBefore", "balanceAfter", "referenceCode", "idempotencyKey", "description", "createdBy", "createdAt"]
+    },
+    "TopupRequest": {
+      "title": "TopupRequest",
+      "description": "Manual wallet top-up request awaiting administrator verification.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userPhone": { "type": "string", "maxLength": 32 },
+        "amount": { "type": "number" },
+        "paymentMethod": { "type": "string", "enum": ["jawwal_pay", "palpay", "bank_transfer", "cash"] },
+        "referenceNumber": { "type": "string", "maxLength": 100 },
+        "receiptNote": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userName", "amount", "paymentMethod", "referenceNumber", "status", "createdAt", "updatedAt"]
+    },
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "Wallet payout withdrawal request.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userPhone": { "type": "string", "maxLength": 32 },
+        "amount": { "type": "number" },
+        "payoutMethod": { "type": "string", "enum": ["jawwal_pay", "palpay", "bank_transfer", "cash"] },
+        "accountDetails": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewedBy": { "type": "string", "maxLength": 128 },
+        "reviewNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userName", "amount", "payoutMethod", "accountDetails", "status", "createdAt", "updatedAt"]
+    },
+    "OrderSettlement": {
+      "title": "OrderSettlement",
+      "description": "One-time settlement record keyed strictly by orderId.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128 },
+        "orderCode": { "type": "string", "maxLength": 40 },
+        "totalPrice": { "type": "number" },
+        "companyShare": { "type": "number" },
+        "captainShare": { "type": "number" },
+        "merchantShare": { "type": "number" },
+        "captainId": { "type": "string", "maxLength": 128 },
+        "merchantId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["settled", "reversed"] },
+        "reversed": { "type": "boolean" },
+        "reversalReason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "orderCode", "totalPrice", "companyShare", "captainShare", "status", "reversed", "createdAt"]
+    },
+    "PaymentTransaction": {
+      "title": "PaymentTransaction",
+      "description": "External payment adapter transaction log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "provider": { "type": "string", "enum": ["jawwal_pay", "palpay", "bank_transfer", "cash"] },
+        "amount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "status": { "type": "string", "enum": ["pending", "paid", "failed", "refunded"] },
+        "providerRef": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "note": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "provider", "amount", "currency", "status", "idempotencyKey", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative and financial audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "action": { "type": "string", "maxLength": 100 },
+        "targetType": { "type": "string", "maxLength": 64 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorId", "action", "targetType", "targetId", "details", "createdAt"]
+    },
+    "UserNotification": {
+      "title": "UserNotification",
+      "description": "In-app notification belonging to a specific user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 160 },
+        "body": { "type": "string", "maxLength": 600 },
+        "category": { "type": "string", "enum": ["order", "wallet", "payment", "approval", "system", "security"] },
+        "isRead": { "type": "boolean" },
+        "link": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "title", "body", "category", "isRead", "createdAt"]
+    },
+    "CaptainApplication": {
+      "title": "CaptainApplication",
+      "description": "Onboarding application submitted by a prospective captain.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "vehicleType": { "type": "string", "maxLength": 64 },
+        "plateNumber": { "type": "string", "maxLength": 40 },
+        "requestedZoneIds": { "type": "array" },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "fullName", "phone", "vehicleType", "status", "createdAt", "updatedAt"]
+    },
+    "MerchantApplication": {
+      "title": "MerchantApplication",
+      "description": "Onboarding application submitted by a restaurant or store.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "businessName": { "type": "string", "maxLength": 120 },
+        "businessType": { "type": "string", "enum": ["restaurant", "store", "service"] },
+        "phone": { "type": "string", "maxLength": 32 },
+        "zoneId": { "type": "string", "maxLength": 64 },
+        "address": { "type": "string", "maxLength": 300 },
+        "description": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewNote": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "businessName", "businessType", "phone", "zoneId", "address", "status", "createdAt", "updatedAt"]
+    },
+    "Merchant": {
+      "title": "Merchant",
+      "description": "Approved merchant store record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "businessType": { "type": "string", "enum": ["restaurant", "store", "service"] },
+        "phone": { "type": "string", "maxLength": 32 },
+        "zoneId": { "type": "string", "maxLength": 64 },
+        "zoneName": { "type": "string", "maxLength": 100 },
+        "address": { "type": "string", "maxLength": 300 },
+        "commissionPct": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "isApproved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "name", "businessType", "phone", "zoneId", "address", "commissionPct", "isActive", "isApproved", "createdAt", "updatedAt"]
+    },
+    "MerchantProduct": {
+      "title": "MerchantProduct",
+      "description": "Product or service inside a merchant catalog.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "merchantId": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 80 },
+        "price": { "type": "number" },
+        "description": { "type": "string", "maxLength": 500 },
+        "isAvailable": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "merchantId", "name", "category", "price", "isAvailable", "createdAt"]
+    },
+    "Coupon": {
+      "title": "Coupon",
+      "description": "Discount coupon controlled by platform admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "code": { "type": "string", "maxLength": 40 },
+        "discountType": { "type": "string", "enum": ["fixed", "percent"] },
+        "discountValue": { "type": "number" },
+        "minOrderAmount": { "type": "number" },
+        "maxUses": { "type": "number" },
+        "usedCount": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "discountType", "discountValue", "minOrderAmount", "maxUses", "usedCount", "isActive", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Support or complaint ticket submitted by a user.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userPhone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "maxLength": 32 },
+        "subject": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 2000 },
+        "category": { "type": "string", "enum": ["order", "wallet", "captain", "merchant", "technical", "complaint"] },
+        "status": { "type": "string", "enum": ["open", "in_progress", "resolved", "closed"] },
+        "adminReply": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userName", "subject", "message", "category", "status", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{userId}": { "schema": "AdminMarker", "description": "Admin role markers" },
+    "/profiles/{userId}": { "schema": "Profile", "description": "User profiles across portals" },
+    "/user_roles/{userId}": { "schema": "UserRole", "description": "Authoritative RBAC roles" },
+    "/delivery_zones/{zoneId}": { "schema": "DeliveryZone", "description": "Gaza service zones" },
+    "/platform_settings/{settingId}": { "schema": "PlatformSettings", "description": "Platform global settings" },
+    "/blocked_phones/{phoneKey}": { "schema": "BlockedPhone", "description": "Banned phones registry" },
+    "/orders/{orderId}": { "schema": "Order", "description": "Delivery orders" },
+    "/orders/{orderId}/status_history/{historyId}": { "schema": "OrderStatusHistory", "description": "Immutable order status log" },
+    "/dispatch_offers/{offerId}": { "schema": "DispatchOffer", "description": "Captain dispatch offers" },
+    "/wallets/{walletId}": { "schema": "Wallet", "description": "User and company wallets" },
+    "/wallet_transactions/{txId}": { "schema": "WalletTransaction", "description": "Immutable financial ledger" },
+    "/topup_requests/{requestId}": { "schema": "TopupRequest", "description": "Manual top-up requests" },
+    "/withdrawal_requests/{requestId}": { "schema": "WithdrawalRequest", "description": "Withdrawal payout requests" },
+    "/order_settlements/{settlementId}": { "schema": "OrderSettlement", "description": "Unique order settlement ledger" },
+    "/payment_transactions/{txId}": { "schema": "PaymentTransaction", "description": "Payment gateway logs" },
+    "/audit_logs/{logId}": { "schema": "AuditLog", "description": "Immutable audit logs" },
+    "/user_notifications/{notifId}": { "schema": "UserNotification", "description": "User notifications" },
+    "/captain_applications/{appId}": { "schema": "CaptainApplication", "description": "Captain applications" },
+    "/merchant_applications/{appId}": { "schema": "MerchantApplication", "description": "Merchant applications" },
+    "/merchants/{merchantId}": { "schema": "Merchant", "description": "Approved merchants" },
+    "/merchants/{merchantId}/products/{productId}": { "schema": "MerchantProduct", "description": "Merchant products" },
+    "/coupons/{couponId}": { "schema": "Coupon", "description": "Discount coupons" },
+    "/support_tickets/{ticketId}": { "schema": "SupportTicket", "description": "Support tickets" }
+  }
+}

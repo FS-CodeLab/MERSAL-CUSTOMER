@@ -1,0 +1,18 @@
+{
+  "id": "/admin/dashboard",
+  "name": "إدارة مِرسال | MERSAL ADMIN",
+  "short_name": "إدارة مِرسال",
+  "description": "مركز القيادة والتحكم المركزي لمنصة مِرسال للنقليات والخدمات اللوجستية.",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme_color": "#081122",
+  "background_color": "#081122",
+  "display": "standalone",
+  "start_url": "/admin/dashboard",
+  "scope": "/",
+  "icons": [
+    { "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa-maskable-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

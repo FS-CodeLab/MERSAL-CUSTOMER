@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B192C" />
+  <title>مرسال — تطبيق المواطن الفاخر</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-outer: #DCE5EE;
+      --bg-app: #F5F7FA;
+      --surface: #FFFFFF;
+      --surface-2: #EEF3F8;
+      --navy: #0B192C;
+      --navy-2: #162E4E;
+      --gold: #D4AF37;
+      --gold-2: #F5DE8A;
+      --gold-soft: #FDF6E2;
+      --text: #0F172A;
+      --muted: #64748B;
+      --border: #E2E8F0;
+      --success: #10B981;
+      --warning: #F59E0B;
+      --danger: #EF4444;
+      --shadow: 0 10px 28px rgba(11, 25, 44, 0.08);
+    }
+    [data-theme="dark"] {
+      --bg-outer: #050B14;
+      --bg-app: #0A1424;
+      --surface: #112036;
+      --surface-2: #192C47;
+      --text: #F1F5F9;
+      --muted: #94A3B8;
+      --border: #243854;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Cairo', system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+    body { background: var(--bg-outer); color: var(--text); min-height: 100vh; display: flex; justify-content: center; }
+    .app-shell {
+      width: 100%; max-width: 500px; min-height: 100vh; background: var(--bg-app);
+      position: relative; display: flex; flex-direction: column; box-shadow: 0 0 50px rgba(11, 25, 44, 0.2); overflow-x: hidden;
+    }
+
+    /* Toast */
+    #toast {
+      position: fixed; top: 18px; left: 50%; transform: translateX(-50%) translateY(-120px);
+      background: #0B192C; color: #fff; border: 1.5px solid #D4AF37;
+      padding: 11px 22px; border-radius: 999px; font-size: 13px; font-weight: 800;
+      z-index: 9999; transition: transform 0.25s ease; max-width: 92vw; text-align: center;
+    }
+    #toast.show { transform: translateX(-50%) translateY(0); }
+    #toast.err { border-color: var(--danger); background: #2A0D12; }
+
+    /* Topbar (نفس روح الصور: موقع التوصيل + بحث + سلة + قائمة) */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 11px 14px;
+      background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 60;
+    }
+    .loc-pill {
+      display: flex; align-items: center; gap: 8px; background: var(--surface-2); border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 999px; cursor: pointer; flex: 1; min-width: 0;
+    }
+    .loc-pill strong { font-size: 12px; font-weight: 900; display: block; }
+    .loc-pill span { font-size: 10px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: block; }
+    .icon-btn {
+      width: 38px; height: 38px; border-radius: 12px; border: 1px solid var(--border);
+      background: var(--surface-2); color: var(--text); display: grid; place-items: center; cursor: pointer; flex-shrink: 0; position: relative;
+    }
+    .badge-dot {
+      position: absolute; top: -4px; left: -4px; background: var(--gold); color: var(--navy);
+      font-size: 10px; font-weight: 900; min-width: 18px; height: 18px; border-radius: 999px; display: grid; place-items: center;
+    }
+    .logo-img {
+      width: 40px; height: 40px; border-radius: 12px; object-fit: cover;
+      border: 1.5px solid var(--gold); background: var(--navy); flex-shrink: 0;
+    }
+
+    /* Side Drawer (مستوحى من القائمة الجانبية في الصورة) */
+    .drawer-bg { position: fixed; inset: 0; background: rgba(7,16,29,0.65); backdrop-filter: blur(3px); display: none; z-index: 200; }
+    .drawer-bg.open { display: flex; justify-content: flex-start; }
+    .drawer {
+      width: 82%; max-width: 340px; background: var(--surface); height: 100%; display: flex; flex-direction: column;
+      box-shadow: 0 0 40px rgba(0,0,0,0.35); overflow-y: auto;
+    }
+    .drawer-head {
+      background: linear-gradient(135deg, #0B192C, #1B375E); color: #fff; padding: 22px 18px;
+      border-bottom: 2px solid var(--gold); display: flex; align-items: center; gap: 12px;
+    }
+    .drawer-item {
+      display: flex; align-items: center; justify-content: space-between; padding: 13px 18px;
+      border-bottom: 1px solid var(--border); font-size: 13px; font-weight: 800; cursor: pointer; color: var(--text);
+    }
+    .drawer-item:hover { background: var(--surface-2); }
+    .drawer-item.admin-link { background: var(--gold-soft); color: var(--navy); }
+    .drawer-item.danger { color: var(--danger); }
+
+    /* Screens */
+    .screen { display: none; flex-direction: column; flex: 1; padding: 14px 15px 96px; gap: 13px; animation: fadeIn 0.2s ease; }
+    .screen.active { display: flex; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+    /* Welcome & Promo Banner */
+    .hello-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .hello-row h2 { font-size: 18px; font-weight: 900; }
+    .promo-banner {
+      background: linear-gradient(135deg, #0B192C 0%, #1B365D 55%, #2B4E7E 100%);
+      color: #fff; border-radius: 22px; padding: 18px; border: 1.5px solid rgba(212,175,55,0.6);
+      position: relative; overflow: hidden; box-shadow: var(--shadow);
+    }
+    .promo-banner::after {
+      content: '%'; position: absolute; left: 14px; bottom: -18px; font-size: 96px; font-weight: 900;
+      color: rgba(212,175,55,0.14); pointer-events: none;
+    }
+    .code-pill {
+      display: inline-block; background: var(--gold); color: var(--navy); font-weight: 900; font-size: 12px;
+      padding: 4px 14px; border-radius: 999px; margin-top: 10px; cursor: pointer;
+    }
+
+    /* "اختر على مزاجك" Grid */
+    .mood-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+    .mood-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 12px 8px;
+      display: flex; flex-direction: column; align-items: center; gap: 7px; cursor: pointer; box-shadow: var(--shadow);
+      transition: 0.15s; text-align: center;
+    }
+    .mood-card.active, .mood-card:hover { border-color: var(--gold); transform: translateY(-2px); }
+    .mood-ico {
+      width: 48px; height: 48px; border-radius: 14px; background: var(--gold-soft);
+      display: grid; place-items: center; color: var(--navy); border: 1px solid rgba(212,175,55,0.45);
+    }
+    .mood-card span { font-size: 12px; font-weight: 800; }
+
+    /* Cards & Controls */
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 15px; box-shadow: var(--shadow); }
+    .input, .select {
+      width: 100%; height: 44px; border-radius: 12px; border: 1.5px solid var(--border);
+      background: var(--surface-2); color: var(--text); padding: 0 12px; font-size: 13px; font-weight: 700; margin-top: 6px; outline: none;
+    }
+    .input:focus, .select:focus { border-color: var(--gold); background: var(--surface); }
+    label.lbl { display: block; font-size: 12px; font-weight: 800; margin-top: 10px; }
+    .btn {
+      height: 46px; border: none; border-radius: 13px; padding: 0 16px; font-size: 13px; font-weight: 900;
+      cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    }
+    .btn-navy { background: var(--navy); color: var(--gold); width: 100%; }
+    .btn-gold { background: linear-gradient(135deg, var(--gold-2), var(--gold)); color: var(--navy); width: 100%; }
+    .row-between { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .muted { color: var(--muted); font-size: 12px; font-weight: 600; }
+
+    .store-card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; overflow: hidden; box-shadow: var(--shadow); cursor: pointer; }
+    .store-banner { height: 84px; padding: 12px 14px; display: flex; flex-direction: column; justify-content: space-between; color: #fff; }
+    .item-card { background: var(--surface); border: 1px solid var(--border); border-radius: 15px; padding: 11px; display: flex; gap: 10px; align-items: center; cursor: pointer; }
+    .item-thumb { width: 54px; height: 54px; border-radius: 13px; background: var(--gold-soft); display: grid; place-items: center; font-size: 24px; }
+
+    /* Luxury Map Modal */
+    .map-box {
+      position: relative; height: 230px; border-radius: 18px; overflow: hidden; border: 2px solid var(--gold);
+      cursor: crosshair; margin-top: 8px;
+      background:
+        linear-gradient(90deg, rgba(212,175,55,0.16) 1px, transparent 1px) 0 0 / 30px 30px,
+        linear-gradient(rgba(212,175,55,0.16) 1px, transparent 1px) 0 0 / 30px 30px,
+        linear-gradient(135deg, #0B192C, #1C3B63);
+    }
+    .map-pin { position: absolute; transform: translate(-50%, -100%); font-size: 30px; filter: drop-shadow(0 6px 10px rgba(0,0,0,0.55)); pointer-events: none; }
+    .addr-chip { padding: 7px 12px; border-radius: 999px; border: 1.5px solid var(--border); background: var(--surface-2); font-size: 12px; font-weight: 800; cursor: pointer; }
+    .addr-chip.active { background: var(--navy); color: var(--gold); border-color: var(--gold); }
+
+    /* Modals */
+    .modal-bg { position: fixed; inset: 0; background: rgba(7,16,29,0.72); backdrop-filter: blur(4px); display: none; align-items: flex-end; justify-content: center; z-index: 300; }
+    .modal-bg.open { display: flex; }
+    .sheet { width: 100%; max-width: 500px; background: var(--surface); border-radius: 24px 24px 0 0; padding: 20px; border-top: 2px solid var(--gold); max-height: 88vh; overflow-y: auto; }
+    .opt-row { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 12px; margin-top: 7px; cursor: pointer; font-size: 13px; font-weight: 700; }
+    .opt-row.selected { border-color: var(--gold); background: var(--gold-soft); }
+
+    .badge { display: inline-flex; padding: 3px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; }
+    .b-ok { background: rgba(16,185,129,0.16); color: #047857; }
+    .b-warn { background: rgba(245,158,11,0.18); color: #B45309; }
+
+    /* Bottom Nav */
+    .bottom-nav {
+      position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: 100%; max-width: 500px;
+      background: var(--surface); border-top: 1px solid var(--border); display: none; grid-template-columns: repeat(4, 1fr);
+      padding: 8px 4px calc(8px + env(safe-area-inset-bottom)); z-index: 60;
+    }
+    .bottom-nav.visible { display: grid; }
+    .nav-item { border: none; background: none; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 11px; font-weight: 800; cursor: pointer; position: relative; }
+    .nav-item.active { color: var(--navy); }
+    [data-theme="dark"] .nav-item.active { color: var(--gold); }
+  </style>
+</head>
+<body>
+  <div id="toast"></div>
+
+  <!-- SVG Icons Sprite -->
+  <svg style="display:none;" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="ico-menu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></symbol>
+    <symbol id="ico-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 21s-7-5.3-7-11a7 7 0 0 1 14 0c0 5.7-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/></symbol>
+    <symbol id="ico-bag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M6 7h12l-1 13H7L6 7z"/><path d="M9 7a3 3 0 0 1 6 0"/></symbol>
+    <symbol id="ico-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+    <symbol id="ico-food" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 14h18M5 14a7 7 0 0 1 14 0M12 5v2"/></symbol>
+    <symbol id="ico-cake" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="12" width="18" height="8" rx="2"/><path d="M7 12V8m5 4V7m5 5V9"/></symbol>
+    <symbol id="ico-med" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></symbol>
+    <symbol id="ico-coffee" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 9h11v6a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4V9z"/><path d="M16 11h2a2 2 0 0 1 0 4h-2"/></symbol>
+    <symbol id="ico-gift" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="10" width="18" height="11" rx="2"/><path d="M12 10v11M3 14h18M12 10c-2 0-4-1.5-4-3.5S9.5 4 12 7c2.5-3 4-2.5 4-.5S14 10 12 10z"/></symbol>
+  </svg>
+
+  <div class="app-shell">
+    <!-- TOPBAR -->
+    <header class="topbar" id="topbar" style="display:none;">
+      <button class="icon-btn" onclick="openDrawer(true)" title="القائمة"><svg width="19" height="19"><use href="#ico-menu"/></svg></button>
+      <div class="loc-pill" onclick="openMapModal()">
+        <svg width="17" height="17" style="color:var(--gold);flex-shrink:0;"><use href="#ico-pin"/></svg>
+        <div style="min-width:0;">
+          <strong>التوصيل إلى:</strong>
+          <span id="top-addr-txt">اختر موقعك على الخريطة</span>
+        </div>
+      </div>
+      <img class="logo-img" src="https://i.postimg.cc/pT3x3z6F/936677768-1173757861922996-7949638812065472933-n-(1).jpg" alt="مرسال" />
+      <button class="icon-btn" onclick="openTab('screen-cart')" title="السلّة">
+        <span class="badge-dot" id="top-cart-cnt">0</span>
+        <svg width="18" height="18"><use href="#ico-bag"/></svg>
+      </button>
+    </header>
+
+    <!-- DRAWER (القائمة الجانبية الفاخرة) -->
+    <div class="drawer-bg" id="drawer-bg" onclick="if(event.target===this)openDrawer(false)">
+      <aside class="drawer">
+        <div class="drawer-head">
+          <img class="logo-img" style="width:52px;height:52px;border-radius:16px;" src="https://i.postimg.cc/pT3x3z6F/936677768-1173757861922996-7949638812065472933-n-(1).jpg" alt="مرسال" />
+          <div>
+            <div style="font-size:11px;color:var(--gold-2);font-weight:800;">مرحباً بك في تطبيق مرسال</div>
+            <div style="font-size:16px;font-weight:900;" id="dr-name">فراس سحويل</div>
+            <div style="font-size:11px;color:#CBD5E1;" id="dr-phone" dir="ltr">0594344675</div>
+          </div>
+        </div>
+        <div class="drawer-item" onclick="openDrawer(false);openTab('screen-home')"><span>🏠 الرئيسية والمتاجر</span><span>←</span></div>
+        <div class="drawer-item" onclick="openDrawer(false);openTab('screen-orders')"><span>📦 طلباتي (جارية / مكتملة / ملغاة)</span><span>←</span></div>
+        <div class="drawer-item" onclick="openDrawer(false);openTab('screen-wallet')"><span>💳 المحفظة والتحويل الفوري</span><span id="dr-bal">0 ₪</span></div>
+        <div class="drawer-item" onclick="openDrawer(false);openMapModal()"><span>📍 عناويني والخريطة</span><span>←</span></div>
+        <div class="drawer-item" onclick="openDrawer(false);openTab('screen-notif')"><span>🔔 الإشعارات والعروض</span><span>←</span></div>
+        <div class="drawer-item" onclick="toggleTheme()"><span>🌓 المظهر (فاتح / داكن)</span><span>تبديل</span></div>
+        <a class="drawer-item admin-link" href="admin.html" style="text-decoration:none;"><span>👑 لوحة الإدارة المستقلة (admin.html)</span><span>↗</span></a>
+        <div class="drawer-item danger" onclick="logout()"><span>🚪 تسجيل الخروج</span><span>←</span></div>
+      </aside>
+    </div>
+
+    <!-- AUTH SCREEN -->
+    <section id="screen-auth" class="screen active">
+      <div class="promo-banner" style="text-align:center;">
+        <img class="logo-img" style="width:76px;height:76px;border-radius:22px;margin:0 auto 10px;display:block;" src="https://i.postimg.cc/pT3x3z6F/936677768-1173757861922996-7949638812065472933-n-(1).jpg" alt="مرسال" />
+        <div class="code-pill" style="cursor:default;">مرسال — تجربة مواطن فاخرة</div>
+        <h1 style="font-size:22px;font-weight:900;margin-top:8px;">أهلاً وسهلاً بك</h1>
+        <p class="muted" style="color:#E2E8F0;">سجّل دخولك أو أنشئ حساباً جديداً — ولوحة الإدارة مفصولة بالكامل في <code>admin.html</code>.</p>
+      </div>
+
+      <div class="card">
+        <div class="grid-2" style="background:var(--surface-2);padding:4px;border-radius:12px;">
+          <button class="btn btn-navy" id="btn-mode-login" onclick="setAuthMode('login')">تسجيل الدخول</button>
+          <button class="btn" style="background:transparent;color:var(--muted);width:100%;" id="btn-mode-reg" onclick="setAuthMode('register')">إنشاء حساب</button>
+        </div>
+        <div id="reg-box" style="display:none;">
+          <label class="lbl">الاسم الكامل</label>
+          <input id="auth-name" class="input" placeholder="مثال: فراس محمد سحويل" />
+        </div>
+        <label class="lbl">رقم الجوال</label>
+        <input id="auth-phone" class="input" dir="ltr" placeholder="0594344675" />
+        <label class="lbl">كلمة المرور</label>
+        <input id="auth-pass" class="input" type="password" placeholder="••••••" />
+        <button class="btn btn-gold" style="margin-top:14px;" onclick="submitAuth()">متابعة</button>
+        <div class="muted" style="margin-top:10px;background:var(--surface-2);padding:10px;border-radius:12px;">
+          حسابات التجربة: <code>0594344675</code> / <code>123456</code> — <code>0597001122</code> / <code>123456</code>
+        </div>
+      </div>
+    </section>
+
+    <!-- HOME / STORES -->
+    <section id="screen-home" class="screen">
+      <div class="hello-row">
+        <div>
+          <h2>أهلاً وسهلاً 👋 <span id="home-name">فراس سحويل</span></h2>
+          <div class="muted">اختر متجرك المفضّل ورتّب أصنافك بلمسة فاخرة</div>
+        </div>
+        <button class="icon-btn" onclick="openTab('screen-wallet')" title="المحفظة">💳</button>
+      </div>
+
+      <div class="promo-banner">
+        <div style="font-size:12px;color:var(--gold-2);font-weight:800;">عرض مرسال الملكي</div>
+        <div style="font-size:24px;font-weight:900;">خصم 50% على رسوم التوصيل</div>
+        <div class="muted" style="color:#E2E8F0;">لأول 4 طلبات عبر محفظتك الفاخرة</div>
+        <div class="code-pill" onclick="toast('تم نسخ الكود: مرسالVIP')">كود: مرسالVIP</div>
+      </div>
+
+      <div class="row-between">
+        <strong style="font-size:15px;">اختر على مزاجك</strong>
+        <div style="display:flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:4px 10px;">
+          <svg width="14" height="14"><use href="#ico-search"/></svg>
+          <input id="search-q" style="border:none;background:transparent;outline:none;font-size:12px;font-weight:700;width:110px;color:var(--text);" placeholder="بحث..." oninput="renderStores()" />
+        </div>
+      </div>
+
+      <div class="mood-grid" id="mood-grid"></div>
+      <div id="stores-list" style="display:flex;flex-direction:column;gap:11px;"></div>
+    </section>
+
+    <!-- STORE DETAIL -->
+    <section id="screen-store" class="screen">
+      <div class="row-between">
+        <button class="addr-chip" onclick="openTab('screen-home')">→ رجوع للمتاجر</button>
+        <span class="badge b-ok">مفتوح</span>
+      </div>
+      <div id="store-banner-box" class="promo-banner" style="padding:15px;"></div>
+      <div id="store-secs-chips" style="display:flex;gap:7px;overflow-x:auto;"></div>
+      <div id="store-items-list" style="display:flex;flex-direction:column;gap:9px;"></div>
+    </section>
+
+    <!-- CART -->
+    <section id="screen-cart" class="screen">
+      <div class="card">
+        <div class="row-between"><strong style="font-size:15px;">🛒 سلّة الطلبات</strong><button class="addr-chip" onclick="clearCart()">تفريغ</button></div>
+        <div id="cart-list" style="margin-top:8px;"></div>
+        <div id="cart-sum" style="margin-top:10px;font-weight:900;"></div>
+      </div>
+      <div class="card" style="border-color:var(--gold);">
+        <div class="row-between">
+          <div>
+            <strong>📍 عنوان التوصيل (إجباري على الخريطة)</strong>
+            <div class="muted" id="cart-addr-txt">لم يتم تثبيت دبوس الخريطة بعد</div>
+          </div>
+          <button class="btn" style="background:var(--navy);color:var(--gold);height:36px;" onclick="openMapModal()">تحديد على الخريطة</button>
+        </div>
+      </div>
+      <button class="btn btn-gold" onclick="checkoutOrder()">تأكيد الطلب وتنفيذ التحويل مباشرة</button>
+    </section>
+
+    <!-- ORDERS (جارية / مكتملة / ملغاة) -->
+    <section id="screen-orders" class="screen">
+      <div class="row-between"><strong style="font-size:18px;">طلباتي</strong><button class="addr-chip" onclick="openTab('screen-home')">→ الرئيسية</button></div>
+      <div style="display:flex;gap:8px;">
+        <button class="addr-chip active" id="ot-active" onclick="setOrderTab('جارية')">جارية</button>
+        <button class="addr-chip" id="ot-done" onclick="setOrderTab('مكتملة')">مكتملة</button>
+        <button class="addr-chip" id="ot-cancel" onclick="setOrderTab('ملغاة')">ملغاة</button>
+      </div>
+      <div id="orders-box" style="display:flex;flex-direction:column;gap:10px;"></div>
+    </section>
+
+    <!-- WALLET -->
+    <section id="screen-wallet" class="screen">
+      <div class="promo-banner">
+        <div style="font-size:12px;color:var(--gold-2);font-weight:800;">💳 محفظة مرسال</div>
+        <div style="font-size:28px;font-weight:900;color:var(--gold-2);" id="w-bal">0.00 ₪</div>
+        <div class="muted" style="color:#E2E8F0;">الدفع يتم عبر محفظتك داخل يلا — اشحن بتحويل وأرفق الإيصال لاعتماده.</div>
+      </div>
+
+      <div class="grid-2">
+        <button class="btn btn-gold" onclick="openTopup('internal')">📥 شحن رصيد (إيصال)</button>
+        <button class="btn btn-navy" onclick="openTopup('external')">🏦 تحويل خارجي + إشعار</button>
+      </div>
+
+      <div class="card">
+        <strong style="font-size:14px;">📲 تحويل بين مستخدمي مرسال (عبر رقم الجوال)</strong>
+        <input id="p2p-phone" class="input" dir="ltr" placeholder="رقم جوال المستلم (مثال: 0597001122)" />
+        <input id="p2p-amt" class="input" type="number" placeholder="المبلغ (₪)" />
+        <button class="btn btn-navy" style="margin-top:10px;" onclick="sendP2P()">تحويل فوري برقم الجوال</button>
+      </div>
+
+      <div class="card">
+        <strong style="font-size:14px;">⏳ طلبات الشحن وكشف الحساب</strong>
+        <div id="w-reqs" style="margin-top:8px;"></div>
+        <div id="w-ledger" style="margin-top:8px;"></div>
+      </div>
+    </section>
+
+    <!-- NOTIFICATIONS -->
+    <section id="screen-notif" class="screen">
+      <strong style="font-size:18px;">🔔 الإشعارات</strong>
+      <div class="card"><strong>عشا بسيط ولا عزومة؟ 🍽️</strong><div class="muted">توصيل مرسال السريع يغطي مناطق غزة والشمال والوسطى.</div></div>
+      <div class="card"><strong>مزايا VIP الفاخرة 👑</strong><div class="muted">مسح ضوئي للإيصالات ومنع تكرار الرقم المرجعي تلقائياً.</div></div>
+    </section>
+
+    <!-- MAP MODAL (تحديد المكان يدوي وإجباري) -->
+    <div id="map-modal" class="modal-bg" onclick="if(event.target===this)closeMapModal()">
+      <div class="sheet">
+        <div class="row-between"><strong style="font-size:16px;">📍 إلى أين تريد طلبك؟</strong><button class="icon-btn" onclick="closeMapModal()">✕</button></div>
+        <div class="muted">انقر على الخريطة لتثبيت الدبوس يدوياً واختر نوع العنوان:</div>
+        <div class="map-box" onclick="pickPin(event)">
+          <div id="map-pin" class="map-pin" style="display:none;left:50%;top:50%;">📍</div>
+        </div>
+        <div style="display:flex;gap:7px;flex-wrap:wrap;margin-top:10px;">
+          <button class="addr-chip active" data-t="المنزل" onclick="setAddrType(this)">🏠 المنزل</button>
+          <button class="addr-chip" data-t="العمل" onclick="setAddrType(this)">💼 العمل</button>
+          <button class="addr-chip" data-t="العائلة" onclick="setAddrType(this)">👨‍👩‍👧 العائلة</button>
+          <button class="addr-chip" data-t="الاستراحة" onclick="setAddrType(this)">🌴 الاستراحة</button>
+        </div>
+        <input id="addr-details" class="input" placeholder="تفاصيل إضافية عن العنوان (شارع، بناء، طابق)" />
+        <button class="btn btn-gold" style="margin-top:12px;" onclick="savePin()">حفظ العنوان</button>
+      </div>
+    </div>
+
+    <!-- TOPUP & OCR MODAL -->
+    <div id="topup-modal" class="modal-bg" onclick="if(event.target===this)closeTopup()">
+      <div class="sheet">
+        <div class="row-between"><strong id="tm-title">شحن رصيد</strong><button class="icon-btn" onclick="closeTopup()">✕</button></div>
+        <div id="tm-acc-box" style="display:none;"><label class="lbl">الحساب الخارجي (من لوحة الإدارة)</label><select id="tm-acc" class="select"></select></div>
+        <label class="lbl">المبلغ (₪)</label><input id="tm-amt" class="input" type="number" value="100" />
+        <label class="lbl">إرفاق إيصال / إشعار الدفع (إجباري + مسح ضوئي OCR)</label>
+        <input id="tm-file" type="file" accept="image/*" class="input" style="padding-top:8px;" onchange="scanFile(event)" />
+        <div id="tm-ocr-box" style="display:none;background:var(--gold-soft);border:1px dashed var(--gold);border-radius:12px;padding:10px;margin-top:8px;">
+          <img id="tm-prev" style="width:100%;max-height:130px;object-fit:cover;border-radius:8px;" />
+          <label class="lbl">الرقم المرجعي المستخرج (يُمنع التكرار)</label>
+          <input id="tm-ref" class="input" dir="ltr" />
+        </div>
+        <button class="btn btn-gold" style="margin-top:12px;" onclick="submitTopup()">إرسال للاعتماد</button>
+      </div>
+    </div>
+
+    <!-- ITEM MODAL -->
+    <div id="item-modal" class="modal-bg" onclick="if(event.target===this)closeItem()">
+      <div class="sheet" id="item-body"></div>
+    </div>
+
+    <nav class="bottom-nav" id="bottom-nav">
+      <button class="nav-item active" data-tab="screen-home" onclick="openTab('screen-home')"><span>🏠</span><span>الرئيسية</span></button>
+      <button class="nav-item" data-tab="screen-orders" onclick="openTab('screen-orders')"><span>📦</span><span>طلباتي</span></button>
+      <button class="nav-item" data-tab="screen-wallet" onclick="openTab('screen-wallet')"><span>💳</span><span>المحفظة</span></button>
+      <button class="nav-item" data-tab="screen-cart" onclick="openTab('screen-cart')"><span>🛒</span><span>السلّة</span></button>
+    </nav>
+  </div>
+
+  <script>
+    const DB_KEY = 'mersal_vip_full_v1';
+    const MOODS = [
+      { id:'الكل', label:'الكل', ico:'ico-gift' },
+      { id:'مطاعم', label:'مطاعم', ico:'ico-food' },
+      { id:'مخبوزات وحلويات', label:'مخبوزات وحلويات', ico:'ico-cake' },
+      { id:'صيدليات', label:'صيدليات', ico:'ico-med' },
+      { id:'قهوة ومكسرات', label:'قهوة ومكسرات', ico:'ico-coffee' },
+      { id:'منوع', label:'منوع', ico:'ico-gift' }
+    ];
+    const STORES = [
+      { id:'s1', name:'قصر الشام', cat:'مطاعم', rating:'4.9', fee:8, grad:'linear-gradient(135deg,#0B192C,#264673)',
+        sections:[{ title:'الأطباق', items:[{ id:'i1', name:'شاورما ملكي', price:26, icon:'🥙', sizes:[{l:'عادي',p:0},{l:'دبل',p:10}] }] }] },
+      { id:'s2', name:'محمصة نبراس', cat:'قهوة ومكسرات', rating:'4.8', fee:6, grad:'linear-gradient(135deg,#2C1810,#6B3E26)',
+        sections:[{ title:'القهوة', items:[{ id:'i2', name:'سبانيش لاتيه ذهبي', price:18, icon:'☕', sizes:[{l:'وسط',p:0},{l:'كبير',p:4}] }] }] },
+      { id:'s3', name:'مخابز الكرمل', cat:'مخبوزات وحلويات', rating:'4.9', fee:5, grad:'linear-gradient(135deg,#3A1C32,#7A3E6B)',
+        sections:[{ title:'الحلويات', items:[{ id:'i3', name:'كنافة نابلسية VIP', price:32, icon:'🍰', sizes:[{l:'وسط',p:0},{l:'عائلي',p:25}] }] }] },
+      { id:'s4', name:'صيدلية الشفاء', cat:'صيدليات', rating:'5.0', fee:5, grad:'linear-gradient(135deg,#0F3D2E,#1E6F54)',
+        sections:[{ title:'عناية', items:[{ id:'i4', name:'مجموعة عناية يومية', price:45, icon:'💊', sizes:[{l:'أساسي',p:0}] }] }] }
+    ];
+
+    function defaultDB() {
+      return {
+        users: [
+          { phone:'0594344675', pass:'123456', name:'فراس سحويل', balance:250, cart:[], orders:[], ledger:[{ title:'رصيد افتتاحي — تم تنفيذ التحويل مباشرة', amount:250, time:'اليوم' }] },
+          { phone:'0597001122', pass:'123456', name:'أحمد العلي', balance:120, cart:[], orders:[], ledger:[{ title:'رصيد افتتاحي', amount:120, time:'اليوم' }] }
+        ],
+        externalAccounts: [{ id:'acc-1', bank:'بنك فلسطين', number:'PS89PALS0450123456789', owner:'مرسال' }],
+        usedRefs: ['REF-OLD-1'],
+        topupRequests: [],
+        sessionPhone: null
+      };
+    }
+    let db = JSON.parse(localStorage.getItem(DB_KEY) || 'null') || defaultDB();
+    let authMode='login', activeMood='الكل', activeStore='s1', activeSec='الكل', orderTab='جارية';
+    let topupMode='internal', receiptUrl='', tempPin=null, addrType='المنزل';
+
+    const persist = () => localStorage.setItem(DB_KEY, JSON.stringify(db));
+    const user = () => db.users.find(u=>u.phone===db.sessionPhone) || null;
+    const fmt = n => Number(n||0).toFixed(2) + ' ₪';
+    function toast(m, err=false){ const t=document.getElementById('toast'); t.textContent=m; t.classList.toggle('err',err); t.classList.add('show'); clearTimeout(window.__t); window.__t=setTimeout(()=>t.classList.remove('show'),3000); }
+    function openDrawer(v){ document.getElementById('drawer-bg').classList.toggle('open', v); }
+    function toggleTheme(){ const r=document.documentElement; r.setAttribute('data-theme', r.getAttribute('data-theme')==='dark'?'light':'dark'); }
+
+    function setAuthMode(m){ authMode=m; document.getElementById('reg-box').style.display=m==='register'?'block':'none'; }
+    function submitAuth(){
+      const phone=document.getElementById('auth-phone').value.trim(), pass=document.getElementById('auth-pass').value.trim(), name=document.getElementById('auth-name').value.trim();
+      if(!phone||!pass) return toast('أدخل البيانات',true);
+      if(authMode==='register'){
+        if(!name) return toast('أدخل الاسم',true);
+        if(db.users.some(u=>u.phone===phone)) return toast('الرقم مسجل مسبقاً',true);
+        db.users.push({ phone, pass, name, balance:50, cart:[], orders:[], ledger:[{ title:'مكافأة ترحيبية', amount:50, time:'الآن' }] });
+        db.sessionPhone=phone; persist(); enterApp();
+      } else {
+        const u=db.users.find(x=>x.phone===phone&&x.pass===pass);
+        if(!u) return toast('بيانات الدخول غير صحيحة',true);
+        db.sessionPhone=u.phone; persist(); enterApp();
+      }
+    }
+    function logout(){ db.sessionPhone=null; persist(); openDrawer(false); document.getElementById('topbar').style.display='none'; document.getElementById('bottom-nav').classList.remove('visible'); document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active')); document.getElementById('screen-auth').classList.add('active'); }
+    function enterApp(){ document.getElementById('topbar').style.display='flex'; document.getElementById('bottom-nav').classList.add('visible'); openTab('screen-home'); }
+    function openTab(id){ document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active')); document.getElementById(id).classList.add('active'); document.querySelectorAll('.nav-item').forEach(b=>b.classList.toggle('active', b.dataset.tab===id)); renderAll(); }
+
+    function openMapModal(){ document.getElementById('map-modal').classList.add('open'); }
+    function closeMapModal(){ document.getElementById('map-modal').classList.remove('open'); }
+    function setAddrType(el){ document.querySelectorAll('#map-modal .addr-chip').forEach(x=>x.classList.remove('active')); el.classList.add('active'); addrType=el.dataset.t; }
+    function pickPin(e){
+      const r=e.currentTarget.getBoundingClientRect();
+      const x=((e.clientX-r.left)/r.width)*100, y=((e.clientY-r.top)/r.height)*100;
+      tempPin={ x, y, lat:(31.5+(50-y)*0.002).toFixed(4), lng:(34.45+(x-50)*0.002).toFixed(4) };
+      const p=document.getElementById('map-pin'); p.style.left=x+'%'; p.style.top=y+'%'; p.style.display='block';
+    }
+    function savePin(){
+      const u=user(); if(!u) return;
+      if(!tempPin) return toast('انقر على الخريطة لتثبيت الدبوس أولاً',true);
+      u.address={ type:addrType, details:document.getElementById('addr-details').value.trim(), ...tempPin };
+      persist(); closeMapModal(); toast('تم حفظ العنوان على الخريطة ✓'); renderAll();
+    }
+
+    function openTopup(m){
+      topupMode=m; receiptUrl='';
+      document.getElementById('tm-title').textContent=m==='internal'?'شحن رصيد (إرفاق إيصال)':'تحويل خارجي + إشعار';
+      document.getElementById('tm-acc-box').style.display=m==='external'?'block':'none';
+      document.getElementById('tm-acc').innerHTML=db.externalAccounts.map(a=>`<option value="${a.id}">${a.bank} — ${a.number}</option>`).join('');
+      document.getElementById('tm-ocr-box').style.display='none'; document.getElementById('tm-file').value='';
+      document.getElementById('topup-modal').classList.add('open');
+    }
+    function closeTopup(){ document.getElementById('topup-modal').classList.remove('open'); }
+    function scanFile(e){
+      const f=e.target.files[0]; if(!f) return;
+      const rd=new FileReader();
+      rd.onload=()=>{
+        receiptUrl=rd.result;
+        const m=f.name.match(/REF[-_A-Z0-9]+/i);
+        document.getElementById('tm-ref').value = m ? m[0].toUpperCase() : 'REF-'+f.size+'-'+(f.name.replace(/\W+/g,'').slice(0,5).toUpperCase()||'OCR');
+        document.getElementById('tm-prev').src=receiptUrl; document.getElementById('tm-ocr-box').style.display='block';
+      };
+      rd.readAsDataURL(f);
+    }
+    function submitTopup(){
+      const u=user(); if(!u) return;
+      const amt=Number(document.getElementById('tm-amt').value||0);
+      const ref=document.getElementById('tm-ref').value.trim().toUpperCase();
+      if(amt<=0) return toast('أدخل مبلغاً صحيحاً',true);
+      if(!receiptUrl) return toast('إرفاق إيصال / إشعار الدفع إجباري',true);
+      if(!ref || db.usedRefs.includes(ref) || db.topupRequests.some(r=>r.ref===ref)) return toast('فشلت العملية: الرقم المرجعي مكرر ❌',true);
+      const acc=topupMode==='external'?db.externalAccounts.find(a=>a.id===document.getElementById('tm-acc').value):null;
+      db.topupRequests.unshift({ id:'REQ-'+Math.floor(1000+Math.random()*9000), userPhone:u.phone, userName:u.name, accountLabel:acc?`${acc.bank} (${acc.number})`:'شحن داخلي', amount:amt, ref, status:'قيد الاعتماد' });
+      persist(); closeTopup(); toast('تم المسح الضوئي وإرسال الطلب للاعتماد ✅'); renderAll();
+    }
+
+    function sendP2P(){
+      const u=user(); if(!u) return;
+      const ph=document.getElementById('p2p-phone').value.trim(), amt=Number(document.getElementById('p2p-amt').value||0);
+      const rec=db.users.find(x=>x.phone===ph);
+      if(!rec||rec.phone===u.phone) return toast('رقم الجوال غير مسجل في مرسال',true);
+      if(amt<=0||u.balance<amt) return toast('رصيد غير كافٍ',true);
+      u.balance=Number((u.balance-amt).toFixed(2)); rec.balance=Number((rec.balance+amt).toFixed(2));
+      u.ledger.unshift({ title:`تحويل مباشر إلى ${rec.name} (${ph})`, amount:-amt, time:'الآن' });
+      rec.ledger.unshift({ title:`استلام من ${u.name} (${u.phone})`, amount:amt, time:'الآن' });
+      persist(); toast(`تم التحويل إلى ${rec.name} ✅`); renderAll();
+    }
+
+    let mItem=null;
+    function openItem(sid,iid){ const s=STORES.find(x=>x.id===sid), it=s.sections.flatMap(x=>x.items).find(x=>x.id===iid); mItem={s,it,sz:0}; drawItem(); document.getElementById('item-modal').classList.add('open'); }
+    function closeItem(){ document.getElementById('item-modal').classList.remove('open'); }
+    function drawItem(){
+      const {s,it,sz}=mItem, tot=it.price+(it.sizes[sz]?.p||0);
+      document.getElementById('item-body').innerHTML=`<div class="row-between"><strong>${it.icon} ${it.name}</strong><button class="icon-btn" onclick="closeItem()">✕</button></div>`+
+        it.sizes.map((z,i)=>`<div class="opt-row ${i===sz?'selected':''}" onclick="mItem.sz=${i};drawItem()"><span>${z.l}</span><span>+${fmt(z.p)}</span></div>`).join('')+
+        `<button class="btn btn-gold" style="margin-top:12px;" onclick="addCart(${tot})">إضافة · ${fmt(tot)}</button>`;
+    }
+    function addCart(tot){ const u=user(); u.cart.push({ storeId:mItem.s.id, storeName:mItem.s.name, fee:mItem.s.fee, name:mItem.it.name, total:tot }); persist(); closeItem(); toast('تمت الإضافة للسلّة'); renderAll(); }
+    function clearCart(){ const u=user(); u.cart=[]; persist(); renderAll(); }
+    function checkoutOrder(){
+      const u=user(); if(!u.cart.length) return toast('السلّة فارغة',true);
+      if(!u.address) return toast('تحديد العنوان يدوي وإجباري على الخريطة ❌',true);
+      const sids=[...new Set(u.cart.map(c=>c.storeId))], fee=sids.reduce((a,id)=>a+(STORES.find(s=>s.id===id)?.fee||8),0);
+      const tot=Number((u.cart.reduce((a,c)=>a+c.total,0)+fee).toFixed(2));
+      if(u.balance<tot) return toast('رصيد المحفظة غير كافٍ',true);
+      u.balance=Number((u.balance-tot).toFixed(2));
+      u.orders.unshift({ id:'MR-'+Math.floor(1000+Math.random()*9000), status:'جارية', total:tot, addr:u.address.type });
+      u.ledger.unshift({ title:'تم تنفيذ التحويل مباشرة — طلب متجر', amount:-tot, time:'الآن' });
+      u.cart=[]; persist(); toast('تم تنفيذ التحويل مباشرة ✅'); renderAll();
+    }
+    function setOrderTab(t){ orderTab=t; ['جارية','مكتملة','ملغاة'].forEach((x,i)=>document.getElementById(['ot-active','ot-done','ot-cancel'][i]).classList.toggle('active',x===t)); renderAll(); }
+
+    function renderAll(){
+      db = JSON.parse(localStorage.getItem(DB_KEY) || 'null') || db;
+      const u=user(); if(!u) return;
+      document.getElementById('home-name').textContent=u.name;
+      document.getElementById('dr-name').textContent=u.name;
+      document.getElementById('dr-phone').textContent=u.phone;
+      document.getElementById('dr-bal').textContent=fmt(u.balance);
+      document.getElementById('top-bal') && (document.getElementById('top-bal').textContent=fmt(u.balance));
+      document.getElementById('w-bal').textContent=fmt(u.balance);
+      document.getElementById('top-cart-cnt').textContent=u.cart.length;
+      const addrTxt = u.address ? `${u.address.type} (${u.address.lat}, ${u.address.lng})` : 'اختر موقعك على الخريطة';
+      document.getElementById('top-addr-txt').textContent=addrTxt;
+      document.getElementById('cart-addr-txt').textContent=u.address ? `مثبّت: ${addrTxt}` : 'لم يتم تثبيت دبوس الخريطة بعد';
+
+      document.getElementById('mood-grid').innerHTML=MOODS.map(m=>`<div class="mood-card ${activeMood===m.id?'active':''}" onclick="activeMood='${m.id}';renderAll()"><div class="mood-ico"><svg width="22" height="22"><use href="#${m.ico}"/></svg></div><span>${m.label}</span></div>`).join('');
+      const q=(document.getElementById('search-q')?.value||'').trim().toLowerCase();
+      const fl=STORES.filter(s=>(activeMood==='الكل'||s.cat===activeMood)&&(!q||s.name.toLowerCase().includes(q)));
+      document.getElementById('stores-list').innerHTML=fl.map(s=>`<div class="store-card" onclick="activeStore='${s.id}';activeSec='الكل';openTab('screen-store')"><div class="store-banner" style="background:${s.grad};"><div class="row-between"><span class="badge b-ok">⭐ ${s.rating}</span><span class="badge b-warn">توصيل ${fmt(s.fee)}</span></div><strong style="font-size:16px;">${s.name}</strong></div><div style="padding:10px 14px;" class="muted">${s.cat} · عرض الأصناف ←</div></div>`).join('');
+
+      const s=STORES.find(x=>x.id===activeStore)||STORES[0];
+      document.getElementById('store-banner-box').innerHTML=`<div style="font-size:19px;font-weight:900;">${s.name}</div><div class="muted" style="color:#E2E8F0;">${s.cat} · توصيل ${fmt(s.fee)}</div>`;
+      const secs=['الكل',...s.sections.map(x=>x.title)];
+      document.getElementById('store-secs-chips').innerHTML=secs.map(t=>`<button class="addr-chip ${activeSec===t?'active':''}" onclick="activeSec='${t}';renderAll()">${t}</button>`).join('');
+      document.getElementById('store-items-list').innerHTML=s.sections.filter(x=>activeSec==='الكل'||x.title===activeSec).flatMap(sec=>sec.items.map(it=>`<div class="item-card" onclick="openItem('${s.id}','${it.id}')"><div class="item-thumb">${it.icon}</div><div style="flex:1;"><strong>${it.name}</strong><div class="muted">${sec.title}</div></div><strong>${fmt(it.price)}</strong></div>`)).join('');
+
+      document.getElementById('cart-list').innerHTML=u.cart.map(c=>`<div class="row-between" style="padding:6px 0;border-bottom:1px solid var(--border);"><span>${c.name} (${c.storeName})</span><strong>${fmt(c.total)}</strong></div>`).join('')||'<div class="muted">السلّة فارغة.</div>';
+      const sids=[...new Set(u.cart.map(c=>c.storeId))], fee=sids.reduce((a,id)=>a+(STORES.find(s=>s.id===id)?.fee||8),0);
+      document.getElementById('cart-sum').textContent='الإجمالي: '+fmt(u.cart.reduce((a,c)=>a+c.total,0)+fee);
+
+      const ordList=(u.orders||[]).filter(o=>o.status===orderTab);
+      document.getElementById('orders-box').innerHTML=ordList.map(o=>`<div class="card row-between"><div><strong>#${o.id}</strong> · ${o.addr}</div><span class="badge b-ok">${o.status} · ${fmt(o.total)}</span></div>`).join('')||'<div class="card muted" style="text-align:center;">لا توجد طلبات حالياً</div>';
+
+      document.getElementById('w-reqs').innerHTML=db.topupRequests.filter(r=>r.userPhone===u.phone).map(r=>`<div class="row-between" style="padding:6px 0;border-bottom:1px solid var(--border);"><span>${fmt(r.amount)} · ${r.ref}</span><span class="badge ${r.status==='معتمد'?'b-ok':'b-warn'}">${r.status}</span></div>`).join('');
+      document.getElementById('w-ledger').innerHTML=u.ledger.map(l=>`<div class="row-between" style="padding:6px 0;border-bottom:1px solid var(--border);"><span>${l.title}</span><strong>${fmt(Math.abs(l.amount))}</strong></div>`).join('');
+    }
+
+    if (db.sessionPhone && user()) enterApp();
+  </script>
+</body>
+</html>

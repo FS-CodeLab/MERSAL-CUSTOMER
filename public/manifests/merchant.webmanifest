@@ -1,0 +1,18 @@
+{
+  "id": "/merchant/dashboard",
+  "name": "شركاء مِرسال | MERSAL MERCHANT",
+  "short_name": "شركاء مِرسال",
+  "description": "بوابة المطعم أو المتجر المستقلة لإدارة المنتجات والطلبات والتسويات.",
+  "lang": "ar",
+  "dir": "rtl",
+  "theme_color": "#E96700",
+  "background_color": "#FFF9F3",
+  "display": "standalone",
+  "start_url": "/merchant/dashboard",
+  "scope": "/",
+  "icons": [
+    { "src": "/pwa-192x192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/pwa-maskable-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

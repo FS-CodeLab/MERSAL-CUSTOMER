@@ -1,0 +1,1468 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'fras57112@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isActiveProfile() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/profiles/$(request.auth.uid))
+        && get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.isBanned == false
+        && get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.status == 'active';
+    }
+
+    function isApprovedCaptain() {
+      return isActiveProfile()
+        && get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.captainApproved == true;
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isNum(val, minVal, maxVal) {
+      return val is number && val >= minVal && val <= maxVal;
+    }
+
+    // Entity validators
+    function isValidAdminMarker(data) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && isValidId(data.uid)
+        && isStr(data.email, 3, 200)
+        && isStr(data.createdAt, 1, 64);
+    }
+
+    function isValidProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'fullName', 'email', 'phone', 'role', 'status', 'isBanned', 'captainApproved', 'captainAvailable', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'fullName', 'email', 'phone', 'role', 'staffRole', 'status', 'isBanned', 'banReason', 'banExpiresAt', 'phoneVerified', 'verificationStatus', 'verificationMethod', 'zoneId', 'zoneName', 'captainApproved', 'captainAvailable', 'allowedZoneIds', 'merchantId', 'avatarUrl', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && isStr(data.fullName, 1, 120)
+        && isStr(data.email, 3, 200)
+        && isStr(data.phone, 0, 32)
+        && data.role in ['citizen', 'captain', 'merchant', 'admin']
+        && (!('staffRole' in data) || data.staffRole in ['super_admin', 'admin', 'finance_admin', 'operations_admin', 'registration_reviewer', 'customer_support', 'viewer'])
+        && data.status in ['active', 'pending', 'suspended', 'rejected']
+        && data.isBanned is bool
+        && isOptStr(data, 'banReason', 300)
+        && isOptStr(data, 'banExpiresAt', 64)
+        && (!('phoneVerified' in data) || data.phoneVerified is bool)
+        && (!('verificationStatus' in data) || data.verificationStatus in ['verified', 'unverified', 'pending_verification'])
+        && (!('verificationMethod' in data) || data.verificationMethod in ['otp_sms', 'fallback_unverified', 'google', 'admin'])
+        && isOptStr(data, 'zoneId', 64)
+        && isOptStr(data, 'zoneName', 100)
+        && data.captainApproved is bool
+        && data.captainAvailable is bool
+        && (!('allowedZoneIds' in data) || (data.allowedZoneIds is list && data.allowedZoneIds.size() <= 30 && (data.allowedZoneIds.size() == 0 || data.allowedZoneIds[0] is string)))
+        && isOptStr(data, 'merchantId', 128)
+        && isOptStr(data, 'avatarUrl', 160000)
+        && isStr(data.createdAt, 1, 64)
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    function isValidUserRole(data) {
+      return data.keys().hasAll(['uid', 'role', 'grantedBy', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'role', 'grantedBy', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.role in ['citizen', 'captain', 'merchant', 'admin']
+        && isStr(data.grantedBy, 1, 128)
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    function isValidPhoneDirectory(data) {
+      return data.keys().hasAll(['phone', 'uid', 'displayName', 'updatedAt'])
+        && data.keys().hasOnly(['phone', 'uid', 'displayName', 'updatedAt'])
+        && isStr(data.phone, 6, 32)
+        && isValidId(data.uid)
+        && isStr(data.displayName, 1, 120)
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    function isValidZone(data) {
+      return data.keys().hasAll(['id', 'nameAr', 'baseFee', 'includedKm', 'extraKmRate', 'isActive', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'nameAr', 'nameEn', 'baseFee', 'includedKm', 'extraKmRate', 'isActive', 'notes', 'updatedAt'])
+        && isValidId(data.id)
+        && isStr(data.nameAr, 1, 100)
+        && isOptStr(data, 'nameEn', 100)
+        && isNum(data.baseFee, 0, 5000)
+        && isNum(data.includedKm, 0, 500)
+        && isNum(data.extraKmRate, 0, 500)
+        && data.isActive is bool
+        && isOptStr(data, 'notes', 300)
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll(['platformName', 'minDeliveryFee', 'includedKm', 'extraKmRate', 'companySharePct', 'captainSharePct', 'cashEnabled', 'maintenanceMode', 'registrationOpen', 'updatedAt'])
+        && data.keys().hasOnly(['platformName', 'tagline', 'minDeliveryFee', 'includedKm', 'extraKmRate', 'companySharePct', 'captainSharePct', 'merchantCommissionPct', 'captainRegistrationFee', 'merchantRegistrationFee', 'minWithdrawalAmount', 'maxWithdrawalAmount', 'transferFeeAmount', 'withdrawalFeeAmount', 'transfersEnabled', 'topupsEnabled', 'payoutsPaused', 'cashEnabled', 'jawwalPayEnabled', 'palPayEnabled', 'bankTransferEnabled', 'maintenanceMode', 'registrationOpen', 'smartRegistrationFallbackEnabled', 'allowUnverifiedOrders', 'dispatchDefaultMode', 'dispatchAcceptTimeoutSec', 'dispatchBatchDelaySec', 'dispatchMaxRounds', 'dispatchMaxCaptains', 'companyLegalName', 'officialWebsite', 'officialAddress', 'socialLinks', 'supportPhone', 'supportEmail', 'supportWhatsapp', 'supportWorkingHours', 'supportContactName', 'supportWelcomeMsg', 'showSupportContact', 'directCallEnabled', 'whatsappEnabled', 'autoPayoutDailyEnabled', 'instantPayoutEnabled', 'weeklyPayoutEnabled', 'thresholdPayoutEnabled', 'minAutoPayoutAmount', 'serviceStatus', 'serviceClosedReason', 'serviceExpectedReopenAt', 'serviceHoursNote', 'restaurantsOrdersEnabled', 'deliveryOtpPolicy', 'updatedAt'])
+        && isStr(data.platformName, 1, 120)
+        && isOptStr(data, 'tagline', 200)
+        && isNum(data.minDeliveryFee, 0, 1000)
+        && isNum(data.includedKm, 0, 500)
+        && isNum(data.extraKmRate, 0, 500)
+        && isNum(data.companySharePct, 0, 100)
+        && isNum(data.captainSharePct, 0, 100)
+        && (!('merchantCommissionPct' in data) || isNum(data.merchantCommissionPct, 0, 100))
+        && (!('captainRegistrationFee' in data) || isNum(data.captainRegistrationFee, 0, 10000))
+        && (!('merchantRegistrationFee' in data) || isNum(data.merchantRegistrationFee, 0, 10000))
+        && (!('minWithdrawalAmount' in data) || isNum(data.minWithdrawalAmount, 0, 100000))
+        && (!('maxWithdrawalAmount' in data) || isNum(data.maxWithdrawalAmount, 0, 1000000))
+        && (!('transferFeeAmount' in data) || isNum(data.transferFeeAmount, 0, 1000))
+        && (!('withdrawalFeeAmount' in data) || isNum(data.withdrawalFeeAmount, 0, 1000))
+        && (!('transfersEnabled' in data) || data.transfersEnabled is bool)
+        && (!('topupsEnabled' in data) || data.topupsEnabled is bool)
+        && (!('payoutsPaused' in data) || data.payoutsPaused is bool)
+        && data.cashEnabled is bool
+        && (!('jawwalPayEnabled' in data) || data.jawwalPayEnabled is bool)
+        && (!('palPayEnabled' in data) || data.palPayEnabled is bool)
+        && (!('bankTransferEnabled' in data) || data.bankTransferEnabled is bool)
+        && data.maintenanceMode is bool
+        && data.registrationOpen is bool
+        && (!('smartRegistrationFallbackEnabled' in data) || data.smartRegistrationFallbackEnabled is bool)
+        && (!('allowUnverifiedOrders' in data) || data.allowUnverifiedOrders is bool)
+        && (!('dispatchDefaultMode' in data) || data.dispatchDefaultMode in ['all_available', 'limited_count', 'progressive', 'zone_only', 'manual', 'smart'])
+        && (!('dispatchAcceptTimeoutSec' in data) || isNum(data.dispatchAcceptTimeoutSec, 15, 600))
+        && (!('dispatchBatchDelaySec' in data) || isNum(data.dispatchBatchDelaySec, 5, 300))
+        && (!('dispatchMaxRounds' in data) || isNum(data.dispatchMaxRounds, 1, 10))
+        && (!('dispatchMaxCaptains' in data) || isNum(data.dispatchMaxCaptains, 1, 100))
+        && isOptStr(data, 'companyLegalName', 160)
+        && isOptStr(data, 'officialWebsite', 200)
+        && isOptStr(data, 'officialAddress', 300)
+        && isOptStr(data, 'socialLinks', 500)
+        && isOptStr(data, 'supportPhone', 40)
+        && isOptStr(data, 'supportEmail', 200)
+        && isOptStr(data, 'supportWhatsapp', 40)
+        && isOptStr(data, 'supportWorkingHours', 160)
+        && isOptStr(data, 'supportContactName', 120)
+        && isOptStr(data, 'supportWelcomeMsg', 400)
+        && (!('showSupportContact' in data) || data.showSupportContact is bool)
+        && (!('directCallEnabled' in data) || data.directCallEnabled is bool)
+        && (!('whatsappEnabled' in data) || data.whatsappEnabled is bool)
+        && (!('autoPayoutDailyEnabled' in data) || data.autoPayoutDailyEnabled is bool)
+        && (!('instantPayoutEnabled' in data) || data.instantPayoutEnabled is bool)
+        && (!('weeklyPayoutEnabled' in data) || data.weeklyPayoutEnabled is bool)
+        && (!('thresholdPayoutEnabled' in data) || data.thresholdPayoutEnabled is bool)
+        && (!('minAutoPayoutAmount' in data) || isNum(data.minAutoPayoutAmount, 0, 100000))
+        && (!('serviceStatus' in data) || data.serviceStatus in ['open', 'paused', 'closed'])
+        && isOptStr(data, 'serviceClosedReason', 400)
+        && isOptStr(data, 'serviceExpectedReopenAt', 64)
+        && isOptStr(data, 'serviceHoursNote', 200)
+        && (!('restaurantsOrdersEnabled' in data) || data.restaurantsOrdersEnabled is bool)
+        && (!('deliveryOtpPolicy' in data) || data.deliveryOtpPolicy in ['disabled', 'optional', 'required_specific', 'required_all'])
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    function isValidBlockedPhone(data) {
+      return data.keys().hasAll(['phone', 'reason', 'isPermanent', 'blockedBy', 'createdAt'])
+        && data.keys().hasOnly(['phone', 'reason', 'isPermanent', 'expiresAt', 'blockedBy', 'createdAt'])
+        && isStr(data.phone, 5, 32)
+        && isStr(data.reason, 1, 300)
+        && data.isPermanent is bool
+        && isOptStr(data, 'expiresAt', 64)
+        && isStr(data.blockedBy, 1, 128)
+        && isStr(data.createdAt, 1, 64);
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll(['id', 'orderCode', 'citizenId', 'citizenName', 'zoneId', 'zoneName', 'orderType', 'pickupAddress', 'dropoffAddress', 'distanceKm', 'totalPrice', 'companyShare', 'captainShare', 'paymentMethod', 'paymentStatus', 'status', 'settled', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'orderCode', 'citizenId', 'citizenName', 'citizenPhone', 'captainId', 'captainName', 'captainPhone', 'merchantId', 'merchantName', 'merchantPrepStatus', 'merchantRejectReason', 'zoneId', 'zoneName', 'orderType', 'pickupAddress', 'dropoffAddress', 'pickupLat', 'pickupLng', 'dropoffLat', 'dropoffLng', 'distanceKm', 'description', 'imageUrl', 'baseFee', 'extraDistanceFee', 'discountAmount', 'couponCode', 'productsSubtotal', 'deliveryFee', 'merchantCommissionPct', 'companyFromMerchant', 'merchantNet', 'captainSharePct', 'companyFromDelivery', 'totalPrice', 'companyShare', 'captainShare', 'merchantShare', 'paymentMethod', 'paymentStatus', 'status', 'settlementStatus', 'dispatchMode', 'dispatchRound', 'dispatchExpiresAt', 'offeredCaptainIds', 'rejectedCaptainIds', 'cancelReason', 'proofOfDeliveryNote', 'deliveryOtpRequired', 'deliveryOtpVerified', 'deliveryConfirmationMethod', 'contactStatus', 'lastContactAt', 'contactAttemptsCount', 'settled', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isStr(data.orderCode, 3, 40)
+        && isValidId(data.citizenId)
+        && isStr(data.citizenName, 1, 120)
+        && isOptStr(data, 'citizenPhone', 32)
+        && isOptStr(data, 'captainId', 128)
+        && isOptStr(data, 'captainName', 120)
+        && isOptStr(data, 'captainPhone', 32)
+        && isOptStr(data, 'merchantId', 128)
+        && isOptStr(data, 'merchantName', 120)
+        && (!('merchantPrepStatus' in data) || data.merchantPrepStatus in ['pending', 'accepted', 'preparing', 'ready', 'rejected'])
+        && isOptStr(data, 'merchantRejectReason', 300)
+        && isValidId(data.zoneId)
+        && isStr(data.zoneName, 1, 100)
+        && data.orderType in ['parcel', 'food', 'grocery', 'pharmacy', 'documents', 'merchant_dispatch']
+        && isStr(data.pickupAddress, 1, 300)
+        && isStr(data.dropoffAddress, 1, 300)
+        && (!('pickupLat' in data) || isNum(data.pickupLat, -90, 90))
+        && (!('pickupLng' in data) || isNum(data.pickupLng, -180, 180))
+        && (!('dropoffLat' in data) || isNum(data.dropoffLat, -90, 90))
+        && (!('dropoffLng' in data) || isNum(data.dropoffLng, -180, 180))
+        && isNum(data.distanceKm, 0, 500)
+        && isOptStr(data, 'description', 1000)
+        && isOptStr(data, 'imageUrl', 600)
+        && (!('baseFee' in data) || isNum(data.baseFee, 0, 100000))
+        && (!('extraDistanceFee' in data) || isNum(data.extraDistanceFee, 0, 100000))
+        && (!('discountAmount' in data) || isNum(data.discountAmount, 0, 100000))
+        && isOptStr(data, 'couponCode', 40)
+        && (!('productsSubtotal' in data) || isNum(data.productsSubtotal, 0, 100000))
+        && (!('deliveryFee' in data) || isNum(data.deliveryFee, 0, 100000))
+        && (!('merchantCommissionPct' in data) || isNum(data.merchantCommissionPct, 0, 100))
+        && (!('companyFromMerchant' in data) || isNum(data.companyFromMerchant, 0, 100000))
+        && (!('merchantNet' in data) || isNum(data.merchantNet, 0, 100000))
+        && (!('captainSharePct' in data) || isNum(data.captainSharePct, 0, 100))
+        && (!('companyFromDelivery' in data) || isNum(data.companyFromDelivery, 0, 100000))
+        && isNum(data.totalPrice, 0, 100000)
+        && isNum(data.companyShare, 0, 100000)
+        && isNum(data.captainShare, 0, 100000)
+        && (!('merchantShare' in data) || isNum(data.merchantShare, 0, 100000))
+        && data.paymentMethod in ['cash', 'wallet', 'jawwal_pay', 'palpay', 'bank_transfer']
+        && data.paymentStatus in ['pending', 'paid', 'failed', 'refunded']
+        && data.status in ['pending', 'searching_captain', 'offered', 'accepted', 'picked_up', 'on_the_way', 'delivered', 'completed', 'cancelled', 'disputed']
+        && (!('settlementStatus' in data) || data.settlementStatus in ['pending', 'settled', 'reversed'])
+        && (!('dispatchMode' in data) || data.dispatchMode in ['all_available', 'limited_count', 'progressive', 'zone_only', 'manual', 'smart', 'unassigned'])
+        && (!('dispatchRound' in data) || isNum(data.dispatchRound, 0, 20))
+        && isOptStr(data, 'dispatchExpiresAt', 64)
+        && (!('offeredCaptainIds' in data) || (data.offeredCaptainIds is list && data.offeredCaptainIds.size() <= 50 && (data.offeredCaptainIds.size() == 0 || data.offeredCaptainIds[0] is string)))
+        && (!('rejectedCaptainIds' in data) || (data.rejectedCaptainIds is list && data.rejectedCaptainIds.size() <= 100 && (data.rejectedCaptainIds.size() == 0 || data.rejectedCaptainIds[0] is string)))
+        && isOptStr(data, 'cancelReason', 300)
+        && isOptStr(data, 'proofOfDeliveryNote', 500)
+        && (!('deliveryOtpRequired' in data) || data.deliveryOtpRequired is bool)
+        && (!('deliveryOtpVerified' in data) || data.deliveryOtpVerified is bool)
+        && (!('deliveryConfirmationMethod' in data) || data.deliveryConfirmationMethod in ['otp', 'direct', 'failed'])
+        && (!('contactStatus' in data) || data.contactStatus in ['not_called', 'called', 'answered', 'no_answer', 'busy', 'switched_off', 'escalated'])
+        && isOptStr(data, 'lastContactAt', 64)
+        && (!('contactAttemptsCount' in data) || isNum(data.contactAttemptsCount, 0, 500))
+        && data.settled is bool
+        && isStr(data.createdAt, 1, 64)
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    function isValidStatusHistory(data) {
+      return data.keys().hasAll(['orderId', 'fromStatus', 'toStatus', 'changedBy', 'changedByName', 'createdAt'])
+        && data.keys().hasOnly(['orderId', 'fromStatus', 'toStatus', 'changedBy', 'changedByName', 'note', 'createdAt'])
+        && isValidId(data.orderId)
+        && isStr(data.fromStatus, 1, 40)
+        && isStr(data.toStatus, 1, 40)
+        && isValidId(data.changedBy)
+        && isStr(data.changedByName, 1, 120)
+        && isOptStr(data, 'note', 500)
+        && isStr(data.createdAt, 1, 64);
+    }
+
+    function isValidDispatchOffer(data) {
+      return data.keys().hasAll(['id', 'orderId', 'orderCode', 'zoneId', 'captainId', 'pickupAddress', 'dropoffAddress', 'totalPrice', 'captainShare', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'orderId', 'orderCode', 'zoneId', 'zoneName', 'captainId', 'captainName', 'pickupAddress', 'dropoffAddress', 'totalPrice', 'captainShare', 'dispatchMode', 'status', 'expiresAt', 'createdAt', 'respondedAt'])
+        && isValidId(data.id)
+        && isValidId(data.orderId)
+        && isStr(data.orderCode, 3, 40)
+        && isValidId(data.zoneId)
+        && isOptStr(data, 'zoneName', 100)
+        && isValidId(data.captainId)
+        && isOptStr(data, 'captainName', 120)
+        && isStr(data.pickupAddress, 1, 300)
+        && isStr(data.dropoffAddress, 1, 300)
+        && isNum(data.totalPrice, 0, 100000)
+        && isNum(data.captainShare, 0, 100000)
+        && isOptStr(data, 'dispatchMode', 40)
+        && data.status in ['pending', 'accepted', 'rejected', 'expired', 'superseded']
+        && isOptStr(data, 'expiresAt', 64)
+        && isStr(data.createdAt, 1, 64)
+        && isOptStr(data, 'respondedAt', 64);
+    }
+
+    function isValidWallet(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'ownerName', 'walletType', 'balance', 'totalCredited', 'totalDebited', 'currency', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'ownerName', 'ownerPhone', 'walletType', 'balance', 'pendingBalance', 'reservedBalance', 'totalCredited', 'totalDebited', 'isSuspended', 'suspendReason', 'currency', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isStr(data.ownerName, 1, 120)
+        && isOptStr(data, 'ownerPhone', 32)
+        && data.walletType in ['citizen', 'captain', 'merchant', 'company']
+        && isNum(data.balance, 0, 10000000)
+        && (!('pendingBalance' in data) || isNum(data.pendingBalance, 0, 10000000))
+        && (!('reservedBalance' in data) || isNum(data.reservedBalance, 0, 10000000))
+        && isNum(data.totalCredited, 0, 100000000)
+        && isNum(data.totalDebited, 0, 100000000)
+        && (!('isSuspended' in data) || data.isSuspended is bool)
+        && isOptStr(data, 'suspendReason', 300)
+        && isStr(data.currency, 1, 8)
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    function isValidWalletTx(data) {
+      return data.keys().hasAll(['id', 'walletId', 'ownerId', 'type', 'amount', 'balanceBefore', 'balanceAfter', 'referenceCode', 'idempotencyKey', 'description', 'createdBy', 'createdAt'])
+        && data.keys().hasOnly(['id', 'walletId', 'ownerId', 'walletType', 'type', 'entrySide', 'amount', 'balanceBefore', 'balanceAfter', 'referenceCode', 'idempotencyKey', 'pairId', 'reversalOfTxId', 'counterpartyName', 'orderId', 'relatedTxId', 'description', 'createdBy', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.walletId)
+        && isValidId(data.ownerId)
+        && isOptStr(data, 'walletType', 32)
+        && data.type in ['topup', 'withdrawal', 'transfer_in', 'transfer_out', 'order_earning', 'company_commission', 'merchant_payout', 'order_payment', 'registration_fee', 'vest_deposit', 'vest_refund', 'refund', 'reserve', 'release', 'fee', 'reversal']
+        && (!('entrySide' in data) || data.entrySide in ['debit', 'credit'])
+        && isNum(data.amount, 0.01, 1000000)
+        && isNum(data.balanceBefore, 0, 10000000)
+        && isNum(data.balanceAfter, 0, 10000000)
+        && isStr(data.referenceCode, 3, 64)
+        && isStr(data.idempotencyKey, 3, 128)
+        && isOptStr(data, 'pairId', 128)
+        && isOptStr(data, 'reversalOfTxId', 128)
+        && isOptStr(data, 'counterpartyName', 120)
+        && isOptStr(data, 'orderId', 128)
+        && isOptStr(data, 'relatedTxId', 128)
+        && isStr(data.description, 1, 400)
+        && isValidId(data.createdBy)
+        && isStr(data.createdAt, 1, 64);
+    }
+
+    function isValidTopupRequest(data) {
+      return data.keys().hasAll(['id', 'userId', 'userName', 'amount', 'paymentMethod', 'referenceNumber', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'walletId', 'userName', 'userPhone', 'amount', 'paymentMethod', 'referenceNumber', 'receiptNote', 'receiptImageUrl', 'status', 'reviewedBy', 'reviewNote', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isOptStr(data, 'walletId', 128)
+        && isStr(data.userName, 1, 120)
+        && isOptStr(data, 'userPhone', 32)
+        && isNum(data.amount, 1, 500000)
+        && data.paymentMethod in ['jawwal_pay', 'palpay', 'bank_transfer', 'cash']
+        && isStr(data.referenceNumber, 2, 100)
+        && isOptStr(data, 'receiptNote', 500)
+        && isOptStr(data, 'receiptImageUrl', 160000)
+        && data.status in ['pending', 'approved', 'rejected']
+        && isOptStr(data, 'reviewedBy', 128)
+        && isOptStr(data, 'reviewNote', 400)
+        && isStr(data.createdAt, 1, 64)
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    function isValidWithdrawalRequest(data) {
+      return data.keys().hasAll(['id', 'userId', 'userName', 'amount', 'payoutMethod', 'accountDetails', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'walletId', 'userName', 'userPhone', 'amount', 'feeAmount', 'payoutMethod', 'accountDetails', 'payoutReference', 'reservedFromBalance', 'status', 'reviewedBy', 'reviewNote', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isOptStr(data, 'walletId', 128)
+        && isStr(data.userName, 1, 120)
+        && isOptStr(data, 'userPhone', 32)
+        && isNum(data.amount, 1, 500000)
+        && (!('feeAmount' in data) || isNum(data.feeAmount, 0, 10000))
+        && data.payoutMethod in ['jawwal_pay', 'palpay', 'bank_transfer', 'cash']
+        && isStr(data.accountDetails, 3, 200)
+        && isOptStr(data, 'payoutReference', 120)
+        && (!('reservedFromBalance' in data) || data.reservedFromBalance is bool)
+        && data.status in ['pending', 'requested', 'under_review', 'approved', 'processing', 'completed', 'rejected', 'cancelled']
+        && isOptStr(data, 'reviewedBy', 128)
+        && isOptStr(data, 'reviewNote', 400)
+        && isStr(data.createdAt, 1, 64)
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    function isValidSettlement(data) {
+      return data.keys().hasAll(['orderId', 'orderCode', 'totalPrice', 'companyShare', 'captainShare', 'status', 'reversed', 'createdAt'])
+        && data.keys().hasOnly(['orderId', 'orderCode', 'totalPrice', 'companyShare', 'captainShare', 'merchantShare', 'captainId', 'merchantId', 'status', 'reversed', 'reversedBy', 'reversalReason', 'createdAt', 'reversedAt'])
+        && isValidId(data.orderId)
+        && isStr(data.orderCode, 3, 40)
+        && isNum(data.totalPrice, 0, 100000)
+        && isNum(data.companyShare, 0, 100000)
+        && isNum(data.captainShare, 0, 100000)
+        && (!('merchantShare' in data) || isNum(data.merchantShare, 0, 100000))
+        && isOptStr(data, 'captainId', 128)
+        && isOptStr(data, 'merchantId', 128)
+        && data.status in ['settled', 'reversed']
+        && data.reversed is bool
+        && isOptStr(data, 'reversedBy', 128)
+        && isOptStr(data, 'reversalReason', 300)
+        && isStr(data.createdAt, 1, 64)
+        && isOptStr(data, 'reversedAt', 64);
+    }
+
+    function isValidPaymentTx(data) {
+      return data.keys().hasAll(['id', 'userId', 'provider', 'amount', 'currency', 'status', 'idempotencyKey', 'createdAt'])
+        && data.keys().hasOnly(['id', 'orderId', 'userId', 'provider', 'amount', 'currency', 'status', 'providerRef', 'idempotencyKey', 'mode', 'note', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isOptStr(data, 'orderId', 128)
+        && isValidId(data.userId)
+        && data.provider in ['jawwal_pay', 'palpay', 'bank_transfer', 'cash']
+        && isNum(data.amount, 0.01, 1000000)
+        && isStr(data.currency, 1, 8)
+        && data.status in ['pending', 'paid', 'failed', 'refunded']
+        && isOptStr(data, 'providerRef', 128)
+        && isStr(data.idempotencyKey, 3, 128)
+        && isOptStr(data, 'mode', 40)
+        && isOptStr(data, 'note', 400)
+        && isStr(data.createdAt, 1, 64)
+        && isOptStr(data, 'updatedAt', 64);
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorId', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorId', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.actorId)
+        && isOptStr(data, 'actorEmail', 200)
+        && isStr(data.action, 2, 100)
+        && isStr(data.targetType, 2, 64)
+        && isStr(data.targetId, 1, 128)
+        && isStr(data.details, 1, 1000)
+        && isStr(data.createdAt, 1, 64);
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'userId', 'title', 'body', 'category', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['id', 'userId', 'title', 'body', 'category', 'isRead', 'link', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isStr(data.title, 1, 160)
+        && isStr(data.body, 1, 600)
+        && data.category in ['order', 'wallet', 'payment', 'approval', 'system', 'security']
+        && data.isRead is bool
+        && isOptStr(data, 'link', 200)
+        && isStr(data.createdAt, 1, 64);
+    }
+
+    function isValidCaptainApp(data) {
+      return data.keys().hasAll(['id', 'userId', 'fullName', 'phone', 'vehicleType', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'fullName', 'phone', 'nationalId', 'dateOfBirth', 'residenceAddress', 'personalPhotoUrl', 'vehicleType', 'plateNumber', 'vehiclePhotoUrl', 'drivingLicenseUrl', 'vehicleLicenseUrl', 'nationalIdLast4', 'requestedZoneIds', 'payoutMethod', 'payoutAccount', 'payoutBeneficiary', 'registrationFeeAmount', 'registrationFeePaid', 'registrationFeeRef', 'vestDepositStatus', 'vestReceived', 'officeVisitStatus', 'officeVisitDueAt', 'agreementVersion', 'agreementAcceptedAt', 'signatureDataUrl', 'termsAccepted', 'status', 'reviewNote', 'reviewedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isStr(data.fullName, 1, 120)
+        && isStr(data.phone, 5, 32)
+        && isOptStr(data, 'nationalId', 32)
+        && isOptStr(data, 'dateOfBirth', 32)
+        && isOptStr(data, 'residenceAddress', 300)
+        && isOptStr(data, 'personalPhotoUrl', 160000)
+        && isStr(data.vehicleType, 1, 64)
+        && isOptStr(data, 'plateNumber', 40)
+        && isOptStr(data, 'vehiclePhotoUrl', 160000)
+        && isOptStr(data, 'drivingLicenseUrl', 160000)
+        && isOptStr(data, 'vehicleLicenseUrl', 160000)
+        && isOptStr(data, 'nationalIdLast4', 10)
+        && (!('requestedZoneIds' in data) || (data.requestedZoneIds is list && data.requestedZoneIds.size() <= 30 && (data.requestedZoneIds.size() == 0 || data.requestedZoneIds[0] is string)))
+        && isOptStr(data, 'payoutMethod', 40)
+        && isOptStr(data, 'payoutAccount', 120)
+        && isOptStr(data, 'payoutBeneficiary', 120)
+        && (!('registrationFeeAmount' in data) || isNum(data.registrationFeeAmount, 0, 10000))
+        && (!('registrationFeePaid' in data) || data.registrationFeePaid is bool)
+        && isOptStr(data, 'registrationFeeRef', 100)
+        && (!('vestDepositStatus' in data) || data.vestDepositStatus in ['unpaid', 'paid', 'refunded'])
+        && (!('vestReceived' in data) || data.vestReceived is bool)
+        && (!('officeVisitStatus' in data) || data.officeVisitStatus in ['pending', 'scheduled', 'completed'])
+        && isOptStr(data, 'officeVisitDueAt', 64)
+        && isOptStr(data, 'agreementVersion', 32)
+        && isOptStr(data, 'agreementAcceptedAt', 64)
+        && isOptStr(data, 'signatureDataUrl', 160000)
+        && (!('termsAccepted' in data) || data.termsAccepted is bool)
+        && data.status in ['new', 'pending', 'pending_review', 'documents_required', 'pending_registration_fee', 'approved', 'active', 'suspended', 'rejected']
+        && isOptStr(data, 'reviewNote', 400)
+        && isOptStr(data, 'reviewedBy', 128)
+        && isStr(data.createdAt, 1, 64)
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    function isValidMerchantApp(data) {
+      return data.keys().hasAll(['id', 'userId', 'businessName', 'businessType', 'phone', 'zoneId', 'address', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'ownerFullName', 'ownerEmail', 'businessName', 'businessType', 'phone', 'altPhone', 'governorate', 'zoneId', 'address', 'description', 'logoUrl', 'coverUrl', 'licenseUrl', 'ownerIdUrl', 'workingHours', 'workingDays', 'deliveryZoneIds', 'minOrderAmount', 'payoutMethod', 'payoutAccount', 'payoutBeneficiary', 'registrationFeeAmount', 'registrationFeePaid', 'registrationFeeRef', 'agreementVersion', 'agreementAcceptedAt', 'signatureDataUrl', 'agreementAccepted', 'status', 'reviewNote', 'reviewedBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isOptStr(data, 'ownerFullName', 120)
+        && isOptStr(data, 'ownerEmail', 200)
+        && isStr(data.businessName, 1, 120)
+        && data.businessType in ['restaurant', 'store', 'service']
+        && isStr(data.phone, 5, 32)
+        && isOptStr(data, 'altPhone', 32)
+        && isOptStr(data, 'governorate', 80)
+        && isValidId(data.zoneId)
+        && isStr(data.address, 1, 300)
+        && isOptStr(data, 'description', 500)
+        && isOptStr(data, 'logoUrl', 160000)
+        && isOptStr(data, 'coverUrl', 160000)
+        && isOptStr(data, 'licenseUrl', 160000)
+        && isOptStr(data, 'ownerIdUrl', 160000)
+        && isOptStr(data, 'workingHours', 120)
+        && isOptStr(data, 'workingDays', 120)
+        && (!('deliveryZoneIds' in data) || (data.deliveryZoneIds is list && data.deliveryZoneIds.size() <= 30 && (data.deliveryZoneIds.size() == 0 || data.deliveryZoneIds[0] is string)))
+        && (!('minOrderAmount' in data) || isNum(data.minOrderAmount, 0, 10000))
+        && isOptStr(data, 'payoutMethod', 40)
+        && isOptStr(data, 'payoutAccount', 120)
+        && isOptStr(data, 'payoutBeneficiary', 120)
+        && (!('registrationFeeAmount' in data) || isNum(data.registrationFeeAmount, 0, 10000))
+        && (!('registrationFeePaid' in data) || data.registrationFeePaid is bool)
+        && isOptStr(data, 'registrationFeeRef', 100)
+        && isOptStr(data, 'agreementVersion', 32)
+        && isOptStr(data, 'agreementAcceptedAt', 64)
+        && isOptStr(data, 'signatureDataUrl', 160000)
+        && (!('agreementAccepted' in data) || data.agreementAccepted is bool)
+        && data.status in ['new', 'pending', 'pending_review', 'documents_required', 'pending_registration_fee', 'approved', 'active', 'suspended', 'rejected']
+        && isOptStr(data, 'reviewNote', 400)
+        && isOptStr(data, 'reviewedBy', 128)
+        && isStr(data.createdAt, 1, 64)
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    function isValidMerchant(data) {
+      return data.keys().hasAll(['id', 'ownerId', 'name', 'businessType', 'phone', 'zoneId', 'address', 'commissionPct', 'isActive', 'isApproved', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'ownerId', 'name', 'businessType', 'phone', 'zoneId', 'zoneName', 'address', 'description', 'logoUrl', 'coverUrl', 'workingHours', 'workingDays', 'minOrderAmount', 'commissionPct', 'isActive', 'isApproved', 'registrationFeePaid', 'payoutMethod', 'payoutAccount', 'payoutBeneficiary', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isStr(data.name, 1, 120)
+        && data.businessType in ['restaurant', 'store', 'service']
+        && isStr(data.phone, 5, 32)
+        && isValidId(data.zoneId)
+        && isOptStr(data, 'zoneName', 100)
+        && isStr(data.address, 1, 300)
+        && isOptStr(data, 'description', 500)
+        && isOptStr(data, 'logoUrl', 160000)
+        && isOptStr(data, 'coverUrl', 160000)
+        && isOptStr(data, 'workingHours', 120)
+        && isOptStr(data, 'workingDays', 120)
+        && (!('minOrderAmount' in data) || isNum(data.minOrderAmount, 0, 10000))
+        && isNum(data.commissionPct, 0, 100)
+        && data.isActive is bool
+        && data.isApproved is bool
+        && (!('registrationFeePaid' in data) || data.registrationFeePaid is bool)
+        && isOptStr(data, 'payoutMethod', 40)
+        && isOptStr(data, 'payoutAccount', 120)
+        && isOptStr(data, 'payoutBeneficiary', 120)
+        && isStr(data.createdAt, 1, 64)
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    function isValidProduct(data, merchantId) {
+      return data.keys().hasAll(['id', 'merchantId', 'name', 'category', 'price', 'isAvailable', 'createdAt'])
+        && data.keys().hasOnly(['id', 'merchantId', 'name', 'category', 'price', 'originalPrice', 'description', 'imageUrl', 'prepTimeMin', 'isAvailable', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.merchantId == merchantId
+        && isStr(data.name, 1, 120)
+        && isStr(data.category, 1, 80)
+        && isNum(data.price, 0, 100000)
+        && (!('originalPrice' in data) || isNum(data.originalPrice, 0, 100000))
+        && isOptStr(data, 'description', 500)
+        && isOptStr(data, 'imageUrl', 160000)
+        && (!('prepTimeMin' in data) || isNum(data.prepTimeMin, 0, 600))
+        && data.isAvailable is bool
+        && isStr(data.createdAt, 1, 64)
+        && isOptStr(data, 'updatedAt', 64);
+    }
+
+    function isValidCoupon(data) {
+      return data.keys().hasAll(['id', 'code', 'discountType', 'discountValue', 'minOrderAmount', 'maxUses', 'usedCount', 'isActive', 'createdAt'])
+        && data.keys().hasOnly(['id', 'code', 'discountType', 'discountValue', 'minOrderAmount', 'maxUses', 'usedCount', 'isActive', 'expiresAt', 'createdAt'])
+        && isValidId(data.id)
+        && isStr(data.code, 2, 40)
+        && data.discountType in ['fixed', 'percent']
+        && isNum(data.discountValue, 0.01, 10000)
+        && isNum(data.minOrderAmount, 0, 100000)
+        && isNum(data.maxUses, 1, 1000000)
+        && isNum(data.usedCount, 0, 1000000)
+        && data.isActive is bool
+        && isOptStr(data, 'expiresAt', 64)
+        && isStr(data.createdAt, 1, 64);
+    }
+
+    function isValidTicket(data) {
+      return data.keys().hasAll(['id', 'userId', 'userName', 'subject', 'message', 'category', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'userName', 'userPhone', 'role', 'subject', 'message', 'category', 'orderCode', 'status', 'adminReply', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isStr(data.userName, 1, 120)
+        && isOptStr(data, 'userPhone', 32)
+        && isOptStr(data, 'role', 32)
+        && isStr(data.subject, 2, 160)
+        && isStr(data.message, 2, 2000)
+        && data.category in ['order', 'wallet', 'captain', 'merchant', 'technical', 'complaint']
+        && isOptStr(data, 'orderCode', 40)
+        && data.status in ['open', 'in_progress', 'resolved', 'closed']
+        && isOptStr(data, 'adminReply', 1000)
+        && isStr(data.createdAt, 1, 64)
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    function isValidSupportConversation(data) {
+      return data.keys().hasAll(['id', 'userId', 'userName', 'userRole', 'category', 'subject', 'status', 'lastMessageAt', 'unreadByAdmin', 'unreadByUser', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'userId', 'userName', 'userPhone', 'userRole', 'category', 'subject', 'orderCode', 'status', 'assignedAdminId', 'assignedAdminName', 'internalNote', 'lastMessageText', 'lastMessageAt', 'unreadByAdmin', 'unreadByUser', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.userId)
+        && isStr(data.userName, 1, 120)
+        && isOptStr(data, 'userPhone', 32)
+        && data.userRole in ['citizen', 'captain', 'merchant', 'admin']
+        && data.category in ['order', 'wallet', 'refund', 'captain', 'merchant', 'complaint', 'technical', 'general']
+        && isStr(data.subject, 1, 160)
+        && isOptStr(data, 'orderCode', 40)
+        && data.status in ['open', 'waiting', 'assigned', 'resolved', 'closed']
+        && isOptStr(data, 'assignedAdminId', 128)
+        && isOptStr(data, 'assignedAdminName', 120)
+        && isOptStr(data, 'internalNote', 1000)
+        && isOptStr(data, 'lastMessageText', 400)
+        && isStr(data.lastMessageAt, 1, 64)
+        && isNum(data.unreadByAdmin, 0, 10000)
+        && isNum(data.unreadByUser, 0, 10000)
+        && isStr(data.createdAt, 1, 64)
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    function isValidSupportMessage(data, convId) {
+      return data.keys().hasAll(['id', 'conversationId', 'senderId', 'senderName', 'senderRole', 'text', 'isRead', 'createdAt'])
+        && data.keys().hasOnly(['id', 'conversationId', 'senderId', 'senderName', 'senderRole', 'text', 'imageUrl', 'orderCode', 'isRead', 'createdAt'])
+        && isValidId(data.id)
+        && data.conversationId == convId
+        && isValidId(data.senderId)
+        && isStr(data.senderName, 1, 120)
+        && data.senderRole in ['citizen', 'captain', 'merchant', 'admin', 'system']
+        && isStr(data.text, 0, 2000)
+        && isOptStr(data, 'imageUrl', 160000)
+        && isOptStr(data, 'orderCode', 40)
+        && data.isRead is bool
+        && isStr(data.createdAt, 1, 64);
+    }
+
+    function isValidManualPaymentMethod(data) {
+      return data.keys().hasAll(['id', 'name', 'beneficiaryName', 'accountNumber', 'providerOrBank', 'instructions', 'isActive', 'sortOrder', 'minAmount', 'maxAmount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'beneficiaryName', 'accountNumber', 'providerOrBank', 'instructions', 'logoUrl', 'isActive', 'sortOrder', 'minAmount', 'maxAmount', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isStr(data.name, 1, 120)
+        && isStr(data.beneficiaryName, 1, 120)
+        && isStr(data.accountNumber, 2, 120)
+        && isStr(data.providerOrBank, 1, 120)
+        && isStr(data.instructions, 0, 1000)
+        && isOptStr(data, 'logoUrl', 160000)
+        && data.isActive is bool
+        && isNum(data.sortOrder, 0, 1000)
+        && isNum(data.minAmount, 0, 100000)
+        && isNum(data.maxAmount, 1, 1000000)
+        && isStr(data.createdAt, 1, 64)
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    function isValidRefundRequest(data) {
+      return data.keys().hasAll(['id', 'orderId', 'orderCode', 'citizenId', 'citizenName', 'amount', 'paymentMethod', 'reason', 'source', 'idempotencyKey', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'orderId', 'orderCode', 'citizenId', 'citizenName', 'amount', 'paymentMethod', 'reason', 'source', 'idempotencyKey', 'status', 'reviewedBy', 'reviewNote', 'walletTxId', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.orderId)
+        && isStr(data.orderCode, 3, 40)
+        && isValidId(data.citizenId)
+        && isStr(data.citizenName, 1, 120)
+        && isNum(data.amount, 0.01, 100000)
+        && data.paymentMethod in ['cash', 'wallet', 'jawwal_pay', 'palpay', 'bank_transfer']
+        && isStr(data.reason, 1, 500)
+        && data.source in ['free_cancel', 'merchant_reject', 'admin_cancel', 'dispute', 'cancel_request']
+        && isStr(data.idempotencyKey, 3, 128)
+        && data.status in ['pending', 'approved', 'completed', 'rejected']
+        && isOptStr(data, 'reviewedBy', 128)
+        && isOptStr(data, 'reviewNote', 500)
+        && isOptStr(data, 'walletTxId', 128)
+        && isStr(data.createdAt, 1, 64)
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    function isValidCancellationRequest(data) {
+      return data.keys().hasAll(['id', 'orderId', 'orderCode', 'citizenId', 'citizenName', 'orderStatusAtRequest', 'paymentMethod', 'paymentStatus', 'amount', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'orderId', 'orderCode', 'citizenId', 'citizenName', 'orderStatusAtRequest', 'paymentMethod', 'paymentStatus', 'amount', 'reason', 'status', 'refundCreated', 'reviewedBy', 'reviewNote', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.orderId)
+        && isStr(data.orderCode, 3, 40)
+        && isValidId(data.citizenId)
+        && isStr(data.citizenName, 1, 120)
+        && data.orderStatusAtRequest in ['pending', 'searching_captain', 'offered', 'accepted', 'picked_up', 'on_the_way', 'delivered', 'completed', 'cancelled', 'disputed']
+        && data.paymentMethod in ['cash', 'wallet', 'jawwal_pay', 'palpay', 'bank_transfer']
+        && data.paymentStatus in ['pending', 'paid', 'failed', 'refunded']
+        && isNum(data.amount, 0, 100000)
+        && isStr(data.reason, 1, 500)
+        && data.status in ['pending', 'approved', 'rejected']
+        && (!('refundCreated' in data) || data.refundCreated is bool)
+        && isOptStr(data, 'reviewedBy', 128)
+        && isOptStr(data, 'reviewNote', 500)
+        && isStr(data.createdAt, 1, 64)
+        && isStr(data.updatedAt, 1, 64);
+    }
+
+    // Collection rules
+
+    match /admins/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isValidAdminMarker(incoming()) && (isAdmin() || (isBootstrappedAdmin() && userId == request.auth.uid && incoming().uid == request.auth.uid));
+      allow update: if isValidId(userId) && isValidAdminMarker(incoming()) && isAdmin();
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /profiles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(userId) && isValidProfile(incoming(), userId) && (
+        isAdmin() || (
+          isOwner(userId) &&
+          incoming().role == 'citizen' &&
+          incoming().status == 'active' &&
+          incoming().isBanned == false &&
+          incoming().captainApproved == false &&
+          incoming().captainAvailable == false
+        )
+      );
+      allow update: if isValidId(userId) && isValidProfile(incoming(), userId) && (
+        isAdmin() || (
+          isOwner(userId) &&
+          incoming().uid == existing().uid &&
+          incoming().role == existing().role &&
+          incoming().status == existing().status &&
+          incoming().isBanned == existing().isBanned &&
+          incoming().captainApproved == existing().captainApproved &&
+          incoming().createdAt == existing().createdAt &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'avatarUrl', 'zoneId', 'zoneName', 'phoneVerified', 'verificationStatus', 'verificationMethod', 'updatedAt']) ||
+            (existing().captainApproved == true && incoming().diff(existing()).affectedKeys().hasOnly(['captainAvailable', 'updatedAt']))
+          )
+        )
+      );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /user_roles/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) && isValidUserRole(incoming()) && isAdmin();
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /role_permissions/{roleKey} {
+      allow get: if isValidId(roleKey) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update, delete: if isValidId(roleKey) && isAdmin();
+    }
+
+    match /phone_directory/{phoneKey} {
+      allow get: if isSignedIn() && isValidId(phoneKey);
+      allow list: if isAdmin();
+      allow create, update: if isValidId(phoneKey) && isValidPhoneDirectory(incoming()) && (isAdmin() || incoming().uid == request.auth.uid);
+      allow delete: if isValidId(phoneKey) && isAdmin();
+    }
+
+    match /delivery_zones/{zoneId} {
+      allow get: if isValidId(zoneId);
+      allow list: if true;
+      allow create, update: if isValidId(zoneId) && isValidZone(incoming()) && isAdmin();
+      allow delete: if isValidId(zoneId) && isAdmin();
+    }
+
+    match /platform_settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create, update: if isValidId(settingId) && isValidSettings(incoming()) && isAdmin();
+      allow delete: if false;
+    }
+
+    match /blocked_phones/{phoneKey} {
+      allow get: if isValidId(phoneKey) && isSignedIn();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(phoneKey) && isValidBlockedPhone(incoming()) && isAdmin();
+      allow delete: if isValidId(phoneKey) && isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isSignedIn() && (
+        isAdmin() ||
+        existing().citizenId == request.auth.uid ||
+        existing().captainId == request.auth.uid ||
+        existing().merchantId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() ||
+        resource.data.citizenId == request.auth.uid ||
+        resource.data.captainId == request.auth.uid ||
+        resource.data.merchantId == request.auth.uid
+      );
+      allow create: if isValidId(orderId) && isValidOrder(incoming()) && (
+        isAdmin() || (
+          isActiveProfile() &&
+          incoming().citizenId == request.auth.uid &&
+          incoming().status in ['pending', 'searching_captain'] &&
+          incoming().settled == false
+        )
+      );
+      allow update: if isValidId(orderId) && isValidOrder(incoming()) && isSignedIn() && (
+        isAdmin() || (
+          existing().status != 'completed' &&
+          existing().status != 'cancelled' && (
+            (existing().citizenId == request.auth.uid &&
+              isActiveProfile() &&
+              existing().status in ['pending', 'searching_captain', 'offered'] &&
+              incoming().status == 'cancelled' &&
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelReason', 'updatedAt']) ||
+                (existing().paymentMethod == 'wallet' &&
+                  existing().paymentStatus == 'paid' &&
+                  incoming().paymentStatus == 'refunded' &&
+                  incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelReason', 'paymentStatus', 'updatedAt']))
+              )) ||
+            (existing().status in ['pending', 'searching_captain', 'offered'] &&
+              (!('captainId' in existing()) || existing().captainId == '') &&
+              ('offeredCaptainIds' in existing() && request.auth.uid in existing().offeredCaptainIds) &&
+              incoming().status == 'accepted' &&
+              incoming().captainId == request.auth.uid &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['captainId', 'captainName', 'captainPhone', 'status', 'updatedAt']) &&
+              isApprovedCaptain()) ||
+            (existing().captainId == request.auth.uid &&
+              isApprovedCaptain() &&
+              incoming().captainId == existing().captainId &&
+              (
+                (existing().status == 'accepted' && incoming().status in ['picked_up', 'cancelled', 'disputed']) ||
+                (existing().status == 'picked_up' && incoming().status in ['on_the_way', 'delivered', 'disputed']) ||
+                (existing().status == 'on_the_way' && incoming().status in ['delivered', 'disputed']) ||
+                (existing().status == 'delivered' && incoming().status in ['completed', 'disputed']) ||
+                (existing().status == incoming().status)
+              ) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'proofOfDeliveryNote', 'paymentStatus', 'settlementStatus', 'settled', 'updatedAt'])) ||
+            (existing().merchantId == request.auth.uid &&
+              isActiveProfile() &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['status', 'dispatchMode', 'merchantPrepStatus', 'merchantRejectReason', 'updatedAt']))
+          )
+        )
+      );
+      allow delete: if false;
+
+      match /status_history/{historyId} {
+        allow get: if isValidId(orderId) && isValidId(historyId) && isSignedIn() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/orders/$(orderId)).data.citizenId == request.auth.uid ||
+          get(/databases/$(database)/documents/orders/$(orderId)).data.captainId == request.auth.uid ||
+          get(/databases/$(database)/documents/orders/$(orderId)).data.merchantId == request.auth.uid
+        );
+        allow list: if isSignedIn() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/orders/$(orderId)).data.citizenId == request.auth.uid ||
+          get(/databases/$(database)/documents/orders/$(orderId)).data.captainId == request.auth.uid ||
+          get(/databases/$(database)/documents/orders/$(orderId)).data.merchantId == request.auth.uid
+        );
+        allow create: if isValidId(orderId) && isValidId(historyId) && isValidStatusHistory(incoming()) && isSignedIn() && (
+          isAdmin() || incoming().changedBy == request.auth.uid
+        );
+        allow update, delete: if false;
+      }
+    }
+
+    match /dispatch_offers/{offerId} {
+      allow get: if isValidId(offerId) && isSignedIn() && (
+        isAdmin() || existing().captainId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.captainId == request.auth.uid
+      );
+      allow create: if isValidId(offerId) && isValidDispatchOffer(incoming()) && isAdmin();
+      allow update: if isValidId(offerId) && isValidDispatchOffer(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          existing().captainId == request.auth.uid &&
+          existing().status == 'pending' &&
+          incoming().status in ['accepted', 'rejected'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'respondedAt']) &&
+          isApprovedCaptain()
+        )
+      );
+      allow delete: if isValidId(offerId) && isAdmin();
+    }
+
+    match /wallets/{walletId} {
+      // STRICT PRIVACY: Each account can ONLY read its own wallet(s). Only Admins can inspect all wallets.
+      allow get: if isValidId(walletId) && isSignedIn() && (
+        isAdmin() || existing().ownerId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.ownerId == request.auth.uid
+      );
+      allow create: if isValidId(walletId) && isValidWallet(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          walletId == request.auth.uid &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().walletType in ['citizen', 'captain', 'merchant'] &&
+          incoming().balance == 0 &&
+          incoming().totalCredited == 0 &&
+          incoming().totalDebited == 0
+        )
+      );
+      allow update: if isValidId(walletId) && isValidWallet(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().walletType == existing().walletType &&
+          incoming().currency == existing().currency &&
+          (!('isSuspended' in existing()) || existing().isSuspended == false) &&
+          (!('isSuspended' in incoming()) || incoming().isSuspended == ('isSuspended' in existing() ? existing().isSuspended : false)) && (
+            // Owner debit (payment / transfer out)
+            (existing().ownerId == request.auth.uid &&
+              incoming().balance < existing().balance &&
+              incoming().balance >= 0 &&
+              incoming().totalCredited == existing().totalCredited &&
+              incoming().totalDebited > existing().totalDebited &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalDebited', 'updatedAt'])) ||
+            // Owner reserve for withdrawal
+            (existing().ownerId == request.auth.uid &&
+              incoming().balance < existing().balance &&
+              incoming().balance >= 0 &&
+              incoming().totalCredited == existing().totalCredited &&
+              incoming().totalDebited == existing().totalDebited &&
+              incoming().reservedBalance > ('reservedBalance' in existing() ? existing().reservedBalance : 0) &&
+              incoming().balance + incoming().reservedBalance == existing().balance + ('reservedBalance' in existing() ? existing().reservedBalance : 0) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'reservedBalance', 'updatedAt'])) ||
+            // Owner release cancelled withdrawal reserve
+            (existing().ownerId == request.auth.uid &&
+              incoming().balance > existing().balance &&
+              incoming().totalCredited == existing().totalCredited &&
+              incoming().totalDebited == existing().totalDebited &&
+              incoming().reservedBalance >= 0 &&
+              incoming().reservedBalance < ('reservedBalance' in existing() ? existing().reservedBalance : 0) &&
+              incoming().balance + incoming().reservedBalance == existing().balance + ('reservedBalance' in existing() ? existing().reservedBalance : 0) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'reservedBalance', 'updatedAt'])) ||
+            // Credit-only atomic deposit (P2P transfer in / settlement / free-cancel refund) — never decreases balance or modifies reserves
+            (incoming().balance > existing().balance &&
+              incoming().totalCredited > existing().totalCredited &&
+              incoming().totalDebited == existing().totalDebited &&
+              (!('reservedBalance' in incoming()) || incoming().reservedBalance == ('reservedBalance' in existing() ? existing().reservedBalance : 0)) &&
+              (!('pendingBalance' in incoming()) || incoming().pendingBalance == ('pendingBalance' in existing() ? existing().pendingBalance : 0)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['balance', 'totalCredited', 'updatedAt']))
+          )
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /wallet_transactions/{txId} {
+      // STRICT PRIVACY: Users can ONLY read their own wallet transaction history.
+      allow get: if isValidId(txId) && isSignedIn() && (
+        isAdmin() || existing().ownerId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.ownerId == request.auth.uid
+      );
+      allow create: if isValidId(txId) && isValidWalletTx(incoming()) && isSignedIn() && (
+        isAdmin() || incoming().createdBy == request.auth.uid
+      );
+      allow update, delete: if false;
+    }
+
+    match /topup_requests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (
+        isAdmin() || existing().userId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.userId == request.auth.uid
+      );
+      allow create: if isValidId(requestId) && isValidTopupRequest(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          incoming().userId == request.auth.uid &&
+          incoming().status == 'pending'
+        )
+      );
+      allow update: if isValidId(requestId) && isValidTopupRequest(incoming()) && isAdmin();
+      allow delete: if false;
+    }
+
+    match /withdrawal_requests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (
+        isAdmin() || existing().userId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.userId == request.auth.uid
+      );
+      allow create: if isValidId(requestId) && isValidWithdrawalRequest(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          incoming().userId == request.auth.uid &&
+          incoming().status in ['pending', 'requested'] &&
+          get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.role in ['captain', 'merchant', 'admin']
+        )
+      );
+      allow update: if isValidId(requestId) && isValidWithdrawalRequest(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          existing().userId == request.auth.uid &&
+          existing().status in ['pending', 'requested'] &&
+          incoming().status == 'cancelled' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'reviewNote', 'updatedAt'])
+        )
+      );
+      allow delete: if false;
+    }
+
+    match /order_settlements/{settlementId} {
+      allow get: if isValidId(settlementId) && isSignedIn() && (
+        isAdmin() || existing().captainId == request.auth.uid || existing().merchantId == request.auth.uid
+      );
+      allow list: if isAdmin();
+      allow create: if isValidId(settlementId) && isValidSettlement(incoming()) && isSignedIn() && (
+        isAdmin() || incoming().captainId == request.auth.uid || incoming().merchantId == request.auth.uid
+      );
+      allow update: if isValidId(settlementId) && isValidSettlement(incoming()) && isAdmin();
+      allow delete: if false;
+    }
+
+    match /payment_transactions/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && (
+        isAdmin() || existing().userId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.userId == request.auth.uid
+      );
+      allow create: if isValidId(txId) && isValidPaymentTx(incoming()) && isSignedIn() && (
+        isAdmin() || incoming().userId == request.auth.uid
+      );
+      allow update: if isValidId(txId) && isValidPaymentTx(incoming()) && isAdmin();
+      allow delete: if false;
+    }
+
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isValidAuditLog(incoming()) && isSignedIn() && (
+        isAdmin() || incoming().actorId == request.auth.uid
+      );
+      allow update, delete: if false;
+    }
+
+    match /user_notifications/{notifId} {
+      allow get: if isValidId(notifId) && isSignedIn() && (
+        isAdmin() || existing().userId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.userId == request.auth.uid
+      );
+      allow create: if isValidId(notifId) && isValidNotification(incoming()) && isSignedIn();
+      allow update: if isValidId(notifId) && isValidNotification(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          existing().userId == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
+        )
+      );
+      allow delete: if isValidId(notifId) && (isAdmin() || existing().userId == request.auth.uid);
+    }
+
+    match /captain_applications/{appId} {
+      allow get: if isValidId(appId) && isSignedIn() && (
+        isAdmin() || existing().userId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.userId == request.auth.uid
+      );
+      allow create: if isValidId(appId) && isValidCaptainApp(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          incoming().userId == request.auth.uid &&
+          incoming().status in ['new', 'pending', 'pending_review']
+        )
+      );
+      allow update: if isValidId(appId) && isValidCaptainApp(incoming()) && isAdmin();
+      allow delete: if isValidId(appId) && isAdmin();
+    }
+
+    match /merchant_applications/{appId} {
+      allow get: if isValidId(appId) && isSignedIn() && (
+        isAdmin() || existing().userId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.userId == request.auth.uid
+      );
+      allow create: if isValidId(appId) && isValidMerchantApp(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          incoming().userId == request.auth.uid &&
+          incoming().status in ['new', 'pending', 'pending_review']
+        )
+      );
+      allow update: if isValidId(appId) && isValidMerchantApp(incoming()) && isAdmin();
+      allow delete: if isValidId(appId) && isAdmin();
+    }
+
+    match /merchants/{merchantId} {
+      allow get: if isValidId(merchantId);
+      allow list: if true;
+      allow create, update: if isValidId(merchantId) && isValidMerchant(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          existing().ownerId == request.auth.uid &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().commissionPct == existing().commissionPct &&
+          incoming().isApproved == existing().isApproved &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'address', 'description', 'logoUrl', 'coverUrl', 'workingHours', 'workingDays', 'minOrderAmount', 'isActive', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(merchantId) && isAdmin();
+
+      match /products/{productId} {
+        allow get: if isValidId(merchantId) && isValidId(productId);
+        allow list: if true;
+        allow create, update: if isValidId(merchantId) && isValidId(productId) && isValidProduct(incoming(), merchantId) && (
+          isAdmin() || (
+            isSignedIn() &&
+            get(/databases/$(database)/documents/merchants/$(merchantId)).data.ownerId == request.auth.uid
+          )
+        );
+        allow delete: if isValidId(merchantId) && isValidId(productId) && (
+          isAdmin() || (
+            isSignedIn() &&
+            get(/databases/$(database)/documents/merchants/$(merchantId)).data.ownerId == request.auth.uid
+          )
+        );
+      }
+    }
+
+    match /coupons/{couponId} {
+      allow get: if isValidId(couponId) && isSignedIn();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(couponId) && isValidCoupon(incoming()) && isAdmin();
+      allow delete: if isValidId(couponId) && isAdmin();
+    }
+
+    match /support_tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && isSignedIn() && (
+        isAdmin() || existing().userId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.userId == request.auth.uid
+      );
+      allow create: if isValidId(ticketId) && isValidTicket(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          incoming().userId == request.auth.uid &&
+          incoming().status == 'open'
+        )
+      );
+      allow update: if isValidId(ticketId) && isValidTicket(incoming()) && isAdmin();
+      allow delete: if isValidId(ticketId) && isAdmin();
+    }
+
+    match /support_conversations/{convId} {
+      allow get: if isValidId(convId) && isSignedIn() && (
+        isAdmin() || existing().userId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.userId == request.auth.uid
+      );
+      allow create: if isValidId(convId) && isValidSupportConversation(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          incoming().userId == request.auth.uid &&
+          incoming().status == 'open'
+        )
+      );
+      allow update: if isValidId(convId) && isValidSupportConversation(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          existing().userId == request.auth.uid &&
+          incoming().userId == existing().userId &&
+          incoming().status in ['open', 'closed'] &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['lastMessageText', 'lastMessageAt', 'unreadByAdmin', 'unreadByUser', 'status', 'updatedAt'])
+        )
+      );
+      allow delete: if isValidId(convId) && isAdmin();
+
+      match /messages/{msgId} {
+        allow get: if isValidId(convId) && isValidId(msgId) && isSignedIn() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/support_conversations/$(convId)).data.userId == request.auth.uid
+        );
+        allow list: if isSignedIn() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/support_conversations/$(convId)).data.userId == request.auth.uid
+        );
+        allow create: if isValidId(convId) && isValidId(msgId) && isValidSupportMessage(incoming(), convId) && (
+          isAdmin() || (
+            isSignedIn() &&
+            incoming().senderId == request.auth.uid &&
+            incoming().senderRole != 'admin' &&
+            get(/databases/$(database)/documents/support_conversations/$(convId)).data.userId == request.auth.uid
+          )
+        );
+        allow update: if isValidId(convId) && isValidId(msgId) && isValidSupportMessage(incoming(), convId) && (
+          isAdmin() || (
+            isSignedIn() &&
+            get(/databases/$(database)/documents/support_conversations/$(convId)).data.userId == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])
+          )
+        );
+        allow delete: if isValidId(convId) && isValidId(msgId) && isAdmin();
+      }
+    }
+
+    match /manual_payment_methods/{methodId} {
+      allow get: if isValidId(methodId);
+      allow list: if true;
+      allow create, update: if isValidId(methodId) && isValidManualPaymentMethod(incoming()) && isAdmin();
+      allow delete: if isValidId(methodId) && isAdmin();
+    }
+
+    match /refund_requests/{refundId} {
+      allow get: if isValidId(refundId) && isSignedIn() && (
+        isAdmin() || existing().citizenId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.citizenId == request.auth.uid
+      );
+      allow create: if isValidId(refundId) && isValidRefundRequest(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          incoming().citizenId == request.auth.uid &&
+          incoming().source == 'free_cancel' &&
+          incoming().paymentMethod == 'wallet' &&
+          incoming().status == 'completed' &&
+          get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.citizenId == request.auth.uid &&
+          get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.status in ['pending', 'searching_captain', 'offered'] &&
+          get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.paymentMethod == 'wallet' &&
+          get(/databases/$(database)/documents/orders/$(incoming().orderId)).data.paymentStatus == 'paid'
+        )
+      );
+      allow update: if isValidId(refundId) && isValidRefundRequest(incoming()) && isAdmin();
+      allow delete: if false;
+    }
+
+    match /order_cancellation_requests/{reqId} {
+      allow get: if isValidId(reqId) && isSignedIn() && (
+        isAdmin() || existing().citizenId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.citizenId == request.auth.uid
+      );
+      allow create: if isValidId(reqId) && isValidCancellationRequest(incoming()) && (
+        isAdmin() || (
+          isSignedIn() &&
+          incoming().citizenId == request.auth.uid &&
+          incoming().status == 'pending'
+        )
+      );
+      allow update: if isValidId(reqId) && isValidCancellationRequest(incoming()) && isAdmin();
+      allow delete: if false;
+    }
+
+    match /agreement_acceptances/{accId} {
+      allow get: if isValidId(accId) && isSignedIn() && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.userId == request.auth.uid);
+      allow create: if isValidId(accId) && isSignedIn()
+        && incoming().keys().hasAll(['id', 'userId', 'userName', 'role', 'agreementType', 'version', 'acceptedAt', 'method'])
+        && incoming().keys().hasOnly(['id', 'userId', 'userName', 'role', 'agreementType', 'version', 'acceptedAt', 'method', 'signatureDataUrl'])
+        && incoming().userId == request.auth.uid
+        && incoming().role in ['citizen', 'captain', 'merchant']
+        && incoming().agreementType in ['citizen_terms', 'captain_agreement', 'merchant_agreement']
+        && isStr(incoming().version, 1, 32)
+        && isOptStr(incoming(), 'signatureDataUrl', 160000);
+      allow update, delete: if false;
+    }
+
+    match /vest_deposits/{depId} {
+      allow get: if isValidId(depId) && isSignedIn() && (isAdmin() || existing().captainUserId == request.auth.uid);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.captainUserId == request.auth.uid);
+      allow create, update: if isValidId(depId) && isAdmin()
+        && incoming().keys().hasAll(['id', 'captainUserId', 'captainName', 'amount', 'paymentMethod', 'referenceCode', 'paymentStatus', 'vestReceived', 'refundStatus', 'handledBy', 'paidAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'captainUserId', 'captainName', 'amount', 'paymentMethod', 'referenceCode', 'paymentStatus', 'vestReceived', 'refundStatus', 'handledBy', 'note', 'paidAt', 'refundedAt', 'updatedAt'])
+        && isNum(incoming().amount, 0, 10000)
+        && incoming().paymentStatus in ['paid', 'refunded']
+        && incoming().vestReceived is bool
+        && incoming().refundStatus in ['none', 'refunded'];
+      allow delete: if false;
+    }
+
+    // ============================================================
+    // V12 – Centralized PWA Releases & Installations
+    // ============================================================
+    match /app_releases/{releaseId} {
+      allow get: if isValidId(releaseId) && (existing().status == 'published' || isAdmin());
+      allow list: if resource.data.status == 'published' || isAdmin();
+      allow create, update: if isValidId(releaseId) && isAdmin()
+        && incoming().keys().hasAll(['id', 'version', 'buildId', 'title', 'description', 'features', 'fixes', 'isForceUpdate', 'targetRoles', 'status', 'releasedAt', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'version', 'buildId', 'title', 'description', 'features', 'fixes', 'isForceUpdate', 'minAllowedVersion', 'targetRoles', 'status', 'effectiveAt', 'releasedAt', 'publishedBy', 'createdAt', 'updatedAt'])
+        && isStr(incoming().version, 1, 32)
+        && incoming().isForceUpdate is bool
+        && incoming().status in ['draft', 'published', 'paused', 'rolled_back'];
+      allow delete: if isValidId(releaseId) && isAdmin();
+    }
+
+    match /app_update_installations/{instId} {
+      allow get: if isValidId(instId) && isSignedIn() && (isAdmin() || existing().userId == request.auth.uid);
+      allow list: if isAdmin();
+      allow create, update: if isValidId(instId) && isSignedIn()
+        && incoming().keys().hasAll(['id', 'releaseId', 'version', 'previousVersion', 'status', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'releaseId', 'version', 'userId', 'userName', 'userRole', 'previousVersion', 'status', 'errorMessage', 'deviceInfo', 'updatedAt'])
+        && incoming().userId == request.auth.uid
+        && incoming().status in ['notified', 'installing', 'installed', 'failed', 'deferred'];
+      allow delete: if isAdmin();
+    }
+
+    // ============================================================
+    // V14 – Advanced Permissions & Role Templates
+    // ============================================================
+    match /permission_roles/{roleId} {
+      allow get: if isValidId(roleId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update, delete: if isValidId(roleId) && isAdmin();
+    }
+
+    match /user_permissions/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (isAdmin() || isOwner(userId));
+      allow list: if isAdmin();
+      allow create, update: if isValidId(userId) && isAdmin()
+        && incoming().keys().hasAll(['uid', 'overrides', 'updatedBy', 'updatedAt'])
+        && incoming().keys().hasOnly(['uid', 'roleTemplateId', 'overrides', 'updatedBy', 'updatedAt'])
+        && incoming().uid == userId;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // ============================================================
+    // V15 – Dynamic Payment Providers & Receipt Reference Registry
+    // ============================================================
+    match /payment_providers/{providerId} {
+      allow get: if isValidId(providerId) && isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if isValidId(providerId) && isAdmin()
+        && incoming().keys().hasAll(['id', 'name', 'code', 'type', 'mode', 'status', 'supportsDeposit', 'supportsPayout', 'supportsWebhook', 'supportsRefund', 'supportsBalanceCheck', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'name', 'code', 'type', 'mode', 'status', 'baseUrl', 'webhookUrl', 'merchantIdHint', 'supportsDeposit', 'supportsPayout', 'supportsWebhook', 'supportsRefund', 'supportsBalanceCheck', 'notes', 'lastHealthCheckAt', 'lastHealthStatus', 'createdAt', 'updatedAt'])
+        && incoming().type in ['payment', 'payout', 'sms', 'maps', 'notifications', 'other']
+        && incoming().mode in ['sandbox', 'production']
+        && incoming().status in ['active', 'inactive', 'sandbox', 'awaiting_credentials', 'error'];
+      allow delete: if isValidId(providerId) && isAdmin();
+    }
+
+    match /payment_reference_registry/{refKey} {
+      allow get: if isValidId(refKey) && isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isValidId(refKey) && isSignedIn()
+        && incoming().keys().hasAll(['id', 'provider', 'normalizedRef', 'rawRef', 'status', 'userId', 'amount', 'createdAt'])
+        && incoming().keys().hasOnly(['id', 'provider', 'normalizedRef', 'rawRef', 'status', 'userId', 'topupId', 'amount', 'createdAt'])
+        && incoming().userId == request.auth.uid
+        && incoming().status == 'pending'
+        && isNum(incoming().amount, 1, 500000);
+      allow update: if isValidId(refKey) && isAdmin();
+      allow delete: if false;
+    }
+
+    // ============================================================
+    // V16 – Unique Identity Locks & Registration Attempts
+    // ============================================================
+    match /identity_phone_locks/{phoneKey} {
+      allow get: if isValidId(phoneKey) && isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isValidId(phoneKey) && (
+        isAdmin() || (
+          isSignedIn()
+          && incoming().keys().hasAll(['id', 'uid', 'role', 'createdAt'])
+          && incoming().keys().hasOnly(['id', 'uid', 'role', 'createdAt'])
+          && incoming().uid == request.auth.uid
+          && incoming().role in ['citizen', 'captain', 'merchant']
+        )
+      );
+      allow update: if isValidId(phoneKey) && isAdmin();
+      allow delete: if isValidId(phoneKey) && isAdmin();
+    }
+
+    match /identity_nid_locks/{nidKey} {
+      allow get: if isValidId(nidKey) && isSignedIn();
+      allow list: if isAdmin();
+      allow create: if isValidId(nidKey) && (
+        isAdmin() || (
+          isSignedIn()
+          && incoming().keys().hasAll(['id', 'uid', 'role', 'createdAt'])
+          && incoming().keys().hasOnly(['id', 'uid', 'role', 'createdAt'])
+          && incoming().uid == request.auth.uid
+          && incoming().role in ['citizen', 'captain', 'merchant']
+        )
+      );
+      allow update: if isValidId(nidKey) && isAdmin();
+      allow delete: if isValidId(nidKey) && isAdmin();
+    }
+
+    match /registration_attempts/{attId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(attId)
+        && incoming().keys().hasAll(['id', 'role', 'phoneMasked', 'result', 'createdAt'])
+        && incoming().keys().hasOnly(['id', 'role', 'phoneMasked', 'result', 'reason', 'createdAt'])
+        && incoming().role in ['citizen', 'captain', 'merchant']
+        && incoming().result in ['success', 'duplicate_phone', 'duplicate_nid', 'invalid_input', 'blocked']
+        && isStr(incoming().phoneMasked, 2, 32);
+      allow update, delete: if false;
+    }
+
+    // ============================================================
+    // V4 – Contact Attempts, Ratings & Complaints
+    // ============================================================
+    match /contact_attempts/{attemptId} {
+      allow get: if isValidId(attemptId) && isSignedIn() && (
+        isAdmin() || existing().captainId == request.auth.uid || existing().citizenId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.captainId == request.auth.uid || resource.data.citizenId == request.auth.uid
+      );
+      allow create: if isValidId(attemptId) && isSignedIn()
+        && incoming().keys().hasAll(['id', 'orderId', 'orderCode', 'captainId', 'captainName', 'citizenId', 'channel', 'outcome', 'createdAt'])
+        && incoming().keys().hasOnly(['id', 'orderId', 'orderCode', 'captainId', 'captainName', 'citizenId', 'channel', 'outcome', 'note', 'createdAt'])
+        && incoming().captainId == request.auth.uid
+        && incoming().channel in ['call', 'whatsapp', 'template', 'admin_escalation']
+        && incoming().outcome in ['called', 'answered', 'no_answer', 'busy', 'switched_off', 'message_sent', 'escalated'];
+      allow update, delete: if false;
+    }
+
+    match /order_ratings/{ratingId} {
+      allow get: if isValidId(ratingId) && isSignedIn() && (
+        isAdmin() || existing().citizenId == request.auth.uid || existing().targetId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.citizenId == request.auth.uid || resource.data.targetId == request.auth.uid
+      );
+      allow create: if isValidId(ratingId) && isSignedIn()
+        && incoming().keys().hasAll(['id', 'orderId', 'orderCode', 'citizenId', 'targetType', 'targetId', 'targetName', 'stars', 'createdAt'])
+        && incoming().keys().hasOnly(['id', 'orderId', 'orderCode', 'citizenId', 'targetType', 'targetId', 'targetName', 'stars', 'comment', 'createdAt'])
+        && incoming().citizenId == request.auth.uid
+        && incoming().targetType in ['captain', 'merchant']
+        && isNum(incoming().stars, 1, 5);
+      allow update, delete: if false;
+    }
+
+    match /order_complaints/{compId} {
+      allow get: if isValidId(compId) && isSignedIn() && (
+        isAdmin() || existing().citizenId == request.auth.uid
+      );
+      allow list: if isSignedIn() && (
+        isAdmin() || resource.data.citizenId == request.auth.uid
+      );
+      allow create: if isValidId(compId) && isSignedIn()
+        && incoming().keys().hasAll(['id', 'orderId', 'orderCode', 'citizenId', 'citizenName', 'category', 'description', 'status', 'createdAt', 'updatedAt'])
+        && incoming().keys().hasOnly(['id', 'orderId', 'orderCode', 'citizenId', 'citizenName', 'category', 'description', 'photoUrl', 'status', 'adminReply', 'createdAt', 'updatedAt'])
+        && incoming().citizenId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().category in ['delay', 'missing_item', 'behavior', 'pricing', 'damage', 'other']
+        && isStr(incoming().description, 3, 1000)
+        && isOptStr(incoming(), 'photoUrl', 160000);
+      allow update: if isValidId(compId) && isAdmin()
+        && incoming().status in ['open', 'under_review', 'resolved', 'closed'];
+      allow delete: if false;
+    }
+  }
+}
