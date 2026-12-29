@@ -48,7 +48,7 @@ export async function sendCitizenLoginOtp(phoneInput: string) {
 export async function verifyCitizenLoginOtp(phoneInput: string, token: string) {
   const phone = normalizePalestinianPhoneForSupabase(phoneInput);
   if (!phone) throw new Error('رقم الجوال غير صحيح.');
-  if (!/^\\d{6}$/.test(token.trim())) throw new Error('أدخل رمز التحقق المكوّن من 6 أرقام.');
+  if (!/^\d{6}$/.test(token.trim())) throw new Error('أدخل رمز التحقق المكوّن من 6 أرقام.');
   const { data, error } = await supabase.auth.verifyOtp({
     phone,
     token: token.trim(),
