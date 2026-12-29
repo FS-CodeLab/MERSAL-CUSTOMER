@@ -74,7 +74,7 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
           className={`inline-flex items-center gap-2 rounded-lg border border-[#C8A252]/40 bg-[#C8A252]/10 px-3.5 py-2 text-xs font-black text-[#EED9A4] hover:bg-[#C8A252]/20 transition-colors whitespace-nowrap shrink-0 ${className}`}
         >
           <Download className="w-3.5 h-3.5" />
-          تثبيت تطبيق مِرسال
+          تثبيت تطبيق مِرسال الآن
         </button>
       ) : (
         <button
@@ -96,8 +96,8 @@ export const PWAInstallButton: React.FC<{ className?: string }> = ({ className =
               <h3 id="mersal-install-title" className="text-base font-bold text-[#FAF8F3]">تثبيت مِرسال على جهازك</h3>
               <button type="button" onClick={() => setShowInstallGuide(false)} className="min-h-11 min-w-11 grid place-items-center text-slate-400 hover:text-white" aria-label="إغلاق"><X className="w-4 h-4" /></button>
             </div>
-            <p className="mt-3 text-sm leading-7 text-slate-300">إذا لم تظهر نافذة التثبيت تلقائياً، افتح قائمة المتصفح ثم اختر «تثبيت التطبيق» أو «إضافة إلى الشاشة الرئيسية».</p>
-            <p className="mt-2 text-xs leading-6 text-slate-400">في Chrome على أندرويد: اضغط ⋮ ثم «تثبيت التطبيق». وفي المتصفحات الأخرى ابحث عن «إضافة إلى الشاشة الرئيسية». يجب فتح مِرسال عبر اتصال آمن HTTPS.</p>
+            <p className="mt-3 text-sm leading-7 text-slate-300">اضغط زر «تثبيت تطبيق مِرسال الآن» لفتح نافذة التثبيت الرسمية من المتصفح. لا يمكن للمواقع تثبيت التطبيقات بصمت دون موافقة المستخدم.</p>
+            <p className="mt-2 text-xs leading-6 text-slate-400">على Chrome وEdge سيظهر طلب التثبيت عندما يسمح المتصفح بذلك. على iPhone وiPad يفرض نظام iOS استخدام قائمة المشاركة ثم «إضافة إلى الشاشة الرئيسية». يجب فتح مِرسال عبر اتصال HTTPS.</p>
             <button type="button" onClick={() => setShowInstallGuide(false)} className="mt-5 min-h-11 w-full gold-btn rounded-lg py-2.5 text-sm font-semibold">حسناً</button>
           </div>
         </div>
