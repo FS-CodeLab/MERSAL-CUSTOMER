@@ -162,6 +162,7 @@ export const PortalAuthPage: React.FC<PortalAuthPageProps> = ({ portal, mode }) 
       }
       const data = await registerCitizenWithPhone(normPhone, password, fullName.trim());
       if (!data.user?.id) throw new Error('لم يُرجع نظام Supabase معرّف الحساب.');
+      if (!data.session && portal !== 'customer') throw new Error('تم إنشاء الحساب، لكن تأكيد رقم الهاتف مطلوب قبل تسجيل الدخول.');
       if (!data.session) {
         setRegistrationOtpSent(true);
         showToast('تم إنشاء الحساب. أدخل رمز التفعيل المرسل إلى جوالك لإكمال التسجيل.', 'success');
@@ -293,7 +294,7 @@ export const PortalAuthPage: React.FC<PortalAuthPageProps> = ({ portal, mode }) 
                     autoComplete="tel"
                     dir="ltr"
                     value={identifier}
-                    onChange={(e) => { setIdentifier(e.target.value.replace(/[^0-9+]/g, '')); setOtpSent(false); setOtpCode(''); }}
+                    onChange={(e) => setIdentifier(e.target.value.replace(/[^0-9+]/g, ''))}
                     placeholder="059 123 4567"
                     className={meta.darkShell ? 'field-input pr-10 font-mono' : 'm-input pr-10 font-mono bg-[#FFF9F3]'}
                     required
